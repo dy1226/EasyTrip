@@ -21,9 +21,12 @@ import { MemoryManager, InMemoryStore } from "./application/memory-manager.ts";
 import { PlanTripUseCase } from "./application/plan-trip.ts";
 import { createChatUseCase } from "./application/chat.ts";
 import { PiAgentRunner } from "./adapters/pi/agent-runner.ts";
+import { createExtensions } from "./adapters/pi/extensions/index.ts";
 import { WsHub } from "./adapters/web/ws-hub.ts";
 import { registerRoutes } from "./adapters/web/routes.ts";
+import { createJsonlSink, createTracer } from "./adapters/observability/tracer.ts";
 import type { AgentRunner, ConversationStore, MemoryStore } from "./ports/index.ts";
+import type { AgentTool } from "@earendil-works/pi-agent-core";
 
 export interface AppContext {
   config: AppConfig;
@@ -59,7 +62,32 @@ export async function createApp(
   const poiSearch = new AmapPoiSearchProvider(map);
 
   const mcp = new AmapMcpServer(config, logger);
-  const agent = new PiAgentRunner({ config, map, content: poiSearch, cache, clock, logger });
+  // MCP 连接失败会返回空数组，自动降级到 REST 通道，不影响服务启动。
+  const mcpTools = await mcp.connect();
+  const agentTools = [...mcpTools] as AgentTool<object, unknown>[];
+  const extensions = createExtensions({
+    clock,
+    logger,
+    allowedTools: [
+      "attraction_agent",
+      "weather_agent",
+      "hotel_agent",
+      "submit_trip_plan",
+      "patch_trip_plan",
+      ...mcpTools.map((tool) => tool.name),
+    ],
+    rateLimits: { attraction_agent: config.amap.qps, weather_agent: config.amap.qps, hotel_agent: config.amap.qps },
+  });
+  const agent = new PiAgentRunner({
+    config,
+    map,
+    content: poiSearch,
+    cache,
+    clock,
+    logger,
+    extensions,
+    extraTools: agentTools,
+  });
 
   const hub = new WsHub();
   const planTrip = new PlanTripUseCase({
@@ -68,6 +96,8 @@ export async function createApp(
     memory,
     publish: (event) => hub.publish(event),
     tokenBudget: config.cost.taskTokenBudget,
+    tracerFactory: (taskId) =>
+      createTracer({ clock, logger, sink: createJsonlSink(resolve(config.dataDir, "traces", `${taskId}.jsonl`)) }),
   });
   const chat = createChatUseCase({
     config,

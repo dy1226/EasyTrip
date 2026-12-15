@@ -12,7 +12,7 @@ import { DefaultResourceLoader, SessionManager, createAgentSession, type ToolDef
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { resolve } from "node:path";
 import type { AppConfig } from "../../config/index.ts";
-import type { AgentRunnerOptions, AgentRunResult, Clock, Logger } from "../../ports/index.ts";
+import type { AgentRunnerOptions, AgentRunResult, Clock, Logger, Span } from "../../ports/index.ts";
 import type { Activity, TaskEvent, TripPlan } from "../../contracts/index.ts";
 import { createModelRuntime } from "./model-runtime.ts";
 import { PLANNER_SYSTEM_PROMPT, buildPlannerUserPrompt, COLLECTOR_ATTRACTION_PROMPT, COLLECTOR_HOTEL_PROMPT, COLLECTOR_WEATHER_PROMPT, PATCH_SYSTEM_PROMPT } from "./prompts.ts";
@@ -20,6 +20,8 @@ import { createSubmitPlanTool, type SubmitPlanController } from "./tools/submit-
 import { createPatchPlanTool, type PatchPlanController } from "./tools/patch-plan.ts";
 import { createSubAgentTools, type SubAgentDeps } from "./tools/sub-agents.ts";
 import { withCache } from "./tools/cached.ts";
+import type { EasyTripExtension } from "./extensions/index.ts";
+import { currentTracer } from "../observability/context.ts";
 import type { CacheStore, ContentSearchProvider, MapProvider } from "../../ports/index.ts";
 import { normalizeTripRequest, TripPlanSchema, type TripRequest } from "../../contracts/index.ts";
 import { summarizePlan } from "../../application/chat.ts";
@@ -31,6 +33,12 @@ export interface PiAgentDeps {
   cache: CacheStore;
   clock: Clock;
   logger: Logger;
+  /** 内联扩展工厂（guard / rateLimit / observability）。缺省时不加载任何扩展。 */
+  extensions?: EasyTripExtension[];
+  /** 额外工具（例如高德 MCP 暴露的工具），与内置子 agent 工具一起注册。 */
+  extraTools?: AgentTool<object, unknown>[];
+  /** 工具白名单：guard 扩展据此阻断未知工具。缺省时白名单由本文件推导。 */
+  allowedTools?: readonly string[];
 }
 
 /** 会话文件的目录：data/sessions。 */
@@ -52,15 +60,19 @@ export class PiAgentRunner {
     const subAgentTools = createSubAgentTools({ map: this.deps.map, content: this.deps.content } satisfies SubAgentDeps)
       .map((tool) => withCache(tool, { cache: this.deps.cache, ttlSeconds: 6 * 3600, logger }));
 
+    const extraTools = (this.deps.extraTools ?? []) as unknown as ToolDefinition[];
     const tools: ToolDefinition[] = [
       ...(subAgentTools as unknown as ToolDefinition[]),
+      ...extraTools,
       createSubmitPlanTool(controller, request) as unknown as ToolDefinition,
     ];
 
     const resourceLoader = new DefaultResourceLoader({
       cwd: process.cwd(),
       agentDir: resolve(config.dataDir, "agent"),
+      // noExtensions 只关掉"文件级"扩展；extensionFactories 是内联工厂，始终加载。
       noExtensions: true,
+      extensionFactories: this.deps.extensions ?? [],
       noSkills: true,
       noPromptTemplates: true,
       noThemes: true,
@@ -85,7 +97,11 @@ export class PiAgentRunner {
     });
 
     const startedAt = new Map<string, number>();
+    /** 每个工具调用的 span，在 tool_execution_end 时结束。 */
+    const toolSpans = new Map<string, Span>();
     const usage = { inputTokens: 0, outputTokens: 0 };
+    // 从异步上下文里取本任务的 tracer（由用例层 runWithTracer 注入）。
+    const tracer = currentTracer();
     // 取消语义：AbortSignal 一旦触发就中断当前 pi 会话（session.abort 会等会话空闲）。
     const onAbort = () => {
       logger.info(`[agent] 任务 ${taskId} 收到取消信号，中断会话`);
@@ -104,10 +120,15 @@ export class PiAgentRunner {
           usage.inputTokens += input;
           usage.outputTokens += output;
           options.onUsage?.({ inputTokens: input, outputTokens: output });
+          const turnSpan = tracer?.startSpan("llm.turn", options.span, { input_tokens: input, output_tokens: output });
+          turnSpan?.setAttribute("input_tokens", input);
+          turnSpan?.setAttribute("output_tokens", output);
+          turnSpan?.end();
         }
       }
       if (event.type === "tool_execution_start") {
         startedAt.set(event.toolCallId, clock.now());
+        toolSpans.set(event.toolCallId, tracer?.startSpan(`tool.${event.toolName}`, options.span, { tool: event.toolName })!);
         this.emitActivity(options, {
           id: event.toolCallId,
           tool: event.toolName,
@@ -118,6 +139,10 @@ export class PiAgentRunner {
       } else if (event.type === "tool_execution_end") {
         const start = startedAt.get(event.toolCallId) ?? clock.now();
         startedAt.delete(event.toolCallId);
+        const toolSpan = toolSpans.get(event.toolCallId);
+        toolSpans.delete(event.toolCallId);
+        toolSpan?.setAttribute("is_error", event.isError === true);
+        toolSpan?.end({ duration_ms: event.durationMs ?? clock.now() - start });
         this.emitActivity(options, {
           id: event.toolCallId,
           tool: event.toolName,
@@ -204,6 +229,7 @@ export class PiAgentRunner {
       cwd: process.cwd(),
       agentDir: resolve(config.dataDir, "agent"),
       noExtensions: true,
+      extensionFactories: this.deps.extensions ?? [],
       noSkills: true,
       noPromptTemplates: true,
       noThemes: true,

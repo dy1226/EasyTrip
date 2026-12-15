@@ -12,9 +12,23 @@ import type { Clock, Logger, MapProvider } from "../../ports/index.ts";
 import type { AppConfig } from "../../config/index.ts";
 import { CircuitBreaker } from "./circuit-breaker.ts";
 import { TokenBucket } from "./limiter.ts";
+import { withRetry } from "./retry.ts";
+import { currentTracer } from "../observability/context.ts";
 
 const AMAP_BASE = "https://restapi.amap.com";
 const REQUEST_TIMEOUT_MS = 8000;
+
+/** 高德请求错误：区分"可重试"（网络/超时/5xx/429）与"不可重试"（其余 4xx、业务失败）。 */
+export class AmapRequestError extends Error {
+  constructor(
+    message: string,
+    readonly retryable: boolean,
+    readonly status?: number,
+  ) {
+    super(message);
+    this.name = "AmapRequestError";
+  }
+}
 
 interface AmapGeocodeResponse {
   status?: string;
@@ -67,30 +81,65 @@ export class AmapRestClient implements MapProvider {
       return null;
     }
 
-    await this.limiter.acquire();
     const url = new URL(path, AMAP_BASE);
     url.searchParams.set("key", this.apiKey);
     url.searchParams.set("output", "JSON");
     for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
 
+    /** 单次请求：HTTP 层失败抛 AmapRequestError，业务失败返回带 status 的响应体。 */
+    const fetchOnce = async (): Promise<T & { status?: string; info?: string }> => {
+      await this.limiter.acquire();
+      let response: Response;
+      try {
+        response = await fetch(url, {
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+          headers: { "User-Agent": "EasyTrip/1.0" },
+        });
+      } catch (error) {
+        // 网络错误 / 超时：可重试。
+        throw new AmapRequestError(`网络异常: ${(error as Error).message}`, true);
+      }
+      if (!response.ok) {
+        // 5xx 与 429 可重试；其余 4xx 是请求本身的问题，重试没有意义。
+        const retryable = response.status >= 500 || response.status === 429;
+        throw new AmapRequestError(`HTTP ${response.status}`, retryable, response.status);
+      }
+      return (await response.json()) as T & { status?: string; info?: string };
+    };
+
+    const tracer = currentTracer();
+    const requestSpan = tracer?.startSpan(`amap${path}`, undefined, { path });
+    let retries = 0;
     try {
-      const response = await fetch(url, {
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-        headers: { "User-Agent": "EasyTrip/1.0" },
+      const data = await withRetry(fetchOnce, {
+        attempts: this.config.amap.retryAttempts,
+        baseMs: this.config.amap.retryBaseMs,
+        jitterMs: this.config.amap.retryBaseMs,
+        clock: this.clock,
+        isRetryable: (error) => error instanceof AmapRequestError && error.retryable,
+        onRetry: ({ attempt, error, delayMs }) => {
+          retries += 1;
+          this.logger.warn(`[amap] 第 ${attempt} 次重试 ${path}（${delayMs}ms 后）: ${(error as Error).message}`);
+        },
       });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const data = (await response.json()) as T & { status?: string; info?: string };
+      requestSpan?.setAttribute("retries", retries);
       if (data.status !== "1") {
         // status=0 通常是 key 无效/配额耗尽：属于业务失败，不应触发熔断。
         this.logger.warn(`[amap] 接口返回失败: ${path} info=${data.info ?? "unknown"}`);
+        requestSpan?.setAttribute("business_error", data.info ?? "unknown");
         return null;
       }
       this.breaker.onSuccess();
+      requestSpan?.setAttribute("ok", true);
       return data;
     } catch (error) {
       this.breaker.onFailure();
-      this.logger.warn(`[amap] 请求异常: ${path} ${(error as Error).message}`);
+      this.logger.warn(`[amap] 请求失败（已重试）: ${path} ${(error as Error).message}`);
+      requestSpan?.setAttribute("retries", retries);
+      requestSpan?.setAttribute("failed", true);
       return null;
+    } finally {
+      requestSpan?.end();
     }
   }
 

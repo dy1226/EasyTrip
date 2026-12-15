@@ -40,6 +40,8 @@ export interface AgentRunnerOptions {
   /** 累计 token 用量回调（每次模型响应后触发）。 */
   onUsage?: (usage: { inputTokens: number; outputTokens: number }) => void;
   signal?: AbortSignal;
+  /** 父 span：LLM 回合与工具调用会挂在它下面。 */
+  span?: Span;
 }
 
 /** Agent 执行端口：pi 适配器实现，测试用脚本化假实现。 */
@@ -138,4 +140,24 @@ export interface Logger {
 export interface Clock {
   now(): number;
   sleep(ms: number): Promise<void>;
+}
+
+/** 一次可观测的操作（LLM 回合、工具调用、外部请求……）。 */
+export interface Span {
+  readonly spanId: string;
+  readonly parentId?: string;
+  readonly name: string;
+  /** 记录属性（token 用量、重试次数、缓存命中……）。 */
+  setAttribute(key: string, value: string | number | boolean): void;
+  /** 结束 span；attributes 会与之前设置的值合并。 */
+  end(attributes?: Record<string, string | number | boolean>): void;
+}
+
+/** 追踪端口：适配器可写 JSONL、导出 OTLP，或在测试里写入内存数组。 */
+export interface Tracer {
+  startSpan(name: string, parent?: Span, attributes?: Record<string, string | number | boolean>): Span;
+  /** 当前活跃 span（供深层调用自动挂到父 span 上）。 */
+  currentSpan(): Span | undefined;
+  /** 在 span 作用域内执行。 */
+  withSpan<T>(span: Span, fn: () => Promise<T> | T): Promise<T>;
 }

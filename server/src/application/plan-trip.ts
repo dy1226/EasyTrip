@@ -6,11 +6,12 @@
  *   queued -> running(initializing|collecting|planning|validating) -> completed | failed | cancelled
  */
 
-import type { AgentRunner, MemoryStore, TaskRepository } from "../ports/index.ts";
-import type { TaskEvent, TripRequest } from "../contracts/index.ts";
+import type { AgentRunner, MemoryStore, Span, TaskRepository, Tracer } from "../ports/index.ts";
+import type { Activity, TaskEvent, TripRequest } from "../contracts/index.ts";
 import type { MemoryManager } from "./memory-manager.ts";
 import { validateTripRequest } from "../domain/itinerary.ts";
 import { TripPlanSchema, normalizeTripRequest } from "../contracts/index.ts";
+import { runWithTracer, currentTracer } from "../adapters/observability/context.ts";
 
 export type EventSink = (event: TaskEvent) => void;
 
@@ -22,6 +23,8 @@ export interface PlanTripDeps {
   publish: EventSink;
   /** 单任务 token 预算；超出后中止任务。 */
   tokenBudget?: number;
+  /** 可选的追踪器工厂：按任务创建（sink 写到 data/traces/{taskId}.jsonl）。 */
+  tracerFactory?: (taskId: string) => Tracer;
 }
 
 const inflight = new Map<string, AbortController>();
@@ -48,11 +51,26 @@ export class PlanTripUseCase {
 
   /** 后台执行任务。 */
   async execute(taskId: string, request: TripRequest): Promise<void> {
-    const { tasks, agent, memory, publish } = this.deps;
+    const { tasks, agent, memory, publish, tracerFactory } = this.deps;
     const controller = new AbortController();
     inflight.set(taskId, controller);
     // 累计 token 用量：成功、失败、取消的事件都带上，便于成本核算。
     const usage = { inputTokens: 0, outputTokens: 0 };
+    const tracer = tracerFactory?.(taskId);
+    const taskSpan = tracer?.startSpan("task.execute", undefined, { task_id: taskId });
+    // 把本任务的 tracer 放进异步上下文：共享适配器（高德、工具）里 currentTracer() 即可拿到。
+    const runBody = () => this.executeBody(taskId, request, { controller, usage, taskSpan });
+    return tracer ? runWithTracer(tracer, runBody) : runBody();
+  }
+
+  private async executeBody(
+    taskId: string,
+    request: TripRequest,
+    ctx: { controller: AbortController; usage: { inputTokens: number; outputTokens: number }; taskSpan?: Span },
+  ): Promise<void> {
+    const { tasks, agent, memory, publish } = this.deps;
+    const { controller, usage, taskSpan } = ctx;
+    const tracer = currentTracer();
 
     const push = async (event: Omit<TaskEvent, "task_id" | "at"> & { at?: number }) => {
       const record = await tasks.append(taskId, event);
@@ -79,7 +97,10 @@ export class PlanTripUseCase {
         message: "正在初始化模型与工具...",
       });
 
-      const memorySnippet = await memory.buildPromptSnippet(request.user_id);
+      const memorySpan = tracer?.startSpan("memory.buildPromptSnippet", taskSpan, { user_id: request.user_id });
+      const memorySnippet = tracer && memorySpan
+        ? await tracer.withSpan(memorySpan, () => memory.buildPromptSnippet(request.user_id))
+        : await memory.buildPromptSnippet(request.user_id);
 
       await push({
         status: "running",
@@ -92,12 +113,14 @@ export class PlanTripUseCase {
       const budget = this.deps.tokenBudget ?? Number.POSITIVE_INFINITY;
       let overBudget = false;
 
-      const result = await agent.run({
+      const agentSpan = tracer?.startSpan("agent.run", taskSpan, { task_id: taskId, model: request.language });
+      const runOptions = {
         request,
         taskId,
         memorySnippet,
         signal: controller.signal,
-        onUsage: (delta) => {
+        span: agentSpan,
+        onUsage: (delta: { inputTokens: number; outputTokens: number }) => {
           usage.inputTokens += delta.inputTokens;
           usage.outputTokens += delta.outputTokens;
           tokenTotal += delta.inputTokens + delta.outputTokens;
@@ -106,7 +129,7 @@ export class PlanTripUseCase {
             controller.abort();
           }
         },
-        onActivity: (activity) => {
+        onActivity: (activity: Activity) => {
           void push({
             status: "running",
             stage: "collecting",
@@ -115,7 +138,11 @@ export class PlanTripUseCase {
             activity,
           });
         },
-      });
+      };
+
+      const result = tracer && agentSpan
+        ? await tracer.withSpan(agentSpan, () => agent.run(runOptions))
+        : await agent.run(runOptions);
 
       if (overBudget) {
         await push({
@@ -181,6 +208,8 @@ export class PlanTripUseCase {
       });
     } finally {
       inflight.delete(taskId);
+      taskSpan?.setAttribute("token_total", usage.inputTokens + usage.outputTokens);
+      taskSpan?.end();
     }
   }
 

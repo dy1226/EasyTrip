@@ -23,6 +23,10 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test -- --coverage
+      # 离线评测：读 eval/recorded 的录制输出，不需要高德或大模型 Key。
+      # 没有录制数据时 eval:check 会自动跳过，不阻塞 CI。
+      - run: npm run eval
+      - run: npm run eval:check
   frontend:
     name: frontend（typecheck + build + e2e）
     runs-on: ubuntu-latest

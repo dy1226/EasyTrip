@@ -30,6 +30,8 @@ const EnvSchema = z.object({
   AMAP_MCP_COMMAND: z.string().default("uvx"),
   AMAP_MCP_ARGS: z.string().default("amap-mcp-server"),
   AMAP_QPS: z.coerce.number().positive().default(3),
+  AMAP_RETRY_ATTEMPTS: z.coerce.number().int().min(1).default(2),
+  AMAP_RETRY_BASE_MS: z.coerce.number().int().min(0).default(200),
 
   // 记忆
   ENABLE_USER_MEMORY: z.string().default("false"),
@@ -123,6 +125,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
       mcpCommand: parsed.AMAP_MCP_COMMAND,
       mcpArgs: parsed.AMAP_MCP_ARGS.split(/\s+/).filter(Boolean),
       qps: parsed.AMAP_QPS,
+      retryAttempts: parsed.AMAP_RETRY_ATTEMPTS,
+      retryBaseMs: parsed.AMAP_RETRY_BASE_MS,
     },
     llm: {
       timeoutMs: parsed.LLM_TIMEOUT * 1000,

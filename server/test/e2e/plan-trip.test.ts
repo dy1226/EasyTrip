@@ -6,8 +6,9 @@ import { PlanTripUseCase } from "../../src/application/plan-trip.ts";
 import { InMemoryStore, MemoryManager } from "../../src/application/memory-manager.ts";
 import { JsonlTaskRepository } from "../../src/adapters/persistence/task-repository.ts";
 import { loadConfig } from "../../src/config/index.ts";
-import type { AgentRunner, AgentRunnerOptions, Clock, Logger } from "../../src/ports/index.ts";
+import type { AgentRunner, AgentRunnerOptions, Clock, Logger, Tracer } from "../../src/ports/index.ts";
 import type { TaskEvent, TripPlan } from "../../src/contracts/index.ts";
+import { createTracer, type SpanRecord } from "../../src/adapters/observability/tracer.ts";
 
 /**
  * E2E：用脚本化的假 AgentRunner 驱动完整任务，
@@ -101,7 +102,12 @@ class FakeAgent implements AgentRunner {
   async dispose() {}
 }
 
-async function runCase(agent: AgentRunner, request: Record<string, unknown> = {}, tokenBudget?: number) {
+async function runCase(
+  agent: AgentRunner,
+  request: Record<string, unknown> = {},
+  tokenBudget?: number,
+  tracerFactory?: (taskId: string) => Tracer,
+) {
   const tasks = new JsonlTaskRepository(config);
   const events: TaskEvent[] = [];
   const useCase = new PlanTripUseCase({
@@ -110,6 +116,7 @@ async function runCase(agent: AgentRunner, request: Record<string, unknown> = {}
     memory: new MemoryManager(new InMemoryStore(), config, clock, logger),
     publish: (event) => events.push(event),
     tokenBudget,
+    tracerFactory,
   });
   const requestPayload = {
     city: "杭州",
@@ -152,6 +159,26 @@ describe("PlanTripUseCase（假 LLM E2E）", () => {
     expect(snapshot?.status).toBe("failed");
     expect(snapshot?.error).toMatch(/未能提交合法的行程计划/);
     expect(events[events.length - 1]!.status).toBe("failed");
+  });
+
+  it("追踪：任务、记忆召回、agent 运行形成父子 span 树", async () => {
+    const spans: SpanRecord[] = [];
+    const tracerFactory = (taskId: string) =>
+      createTracer({ clock, sink: (record) => spans.push(record) });
+    const { taskId } = await runCase(new FakeAgent(validPlan), { user_id: "u-trace" }, undefined, tracerFactory);
+
+    const names = spans.map((span) => span.name);
+    expect(names).toContain("task.execute");
+    expect(names).toContain("memory.buildPromptSnippet");
+    expect(names).toContain("agent.run");
+
+    const task = spans.find((span) => span.name === "task.execute")!;
+    expect(task.attrs.task_id).toBe(taskId);
+    for (const child of spans.filter((span) => span.name !== "task.execute")) {
+      expect(child.parent_id).toBe(task.span_id);
+    }
+    expect(task.attrs.token_total).toBe(0);
+    expect(task).toMatchObject({ status: "ok" });
   });
 
   it("请求校验：城市天数与总天数不一致时立即拒绝", async () => {

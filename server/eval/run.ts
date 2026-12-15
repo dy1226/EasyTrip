@@ -11,8 +11,9 @@
  * 用法：
  *   npm run eval                # 只评测 eval/recorded 下已录制的输出（无需 Key）
  *   EVAL_LIVE=1 npm run eval    # 现场调用真实模型（需要配置 LLM Key）
+ *   EVAL_LIVE=1 npm run eval -- --record   # 现场调用并把输出写回 eval/recorded（建立基线）
  *
- * 结果写入 eval/report.md，可回填到 README。
+ * 结果写入 eval/report.md（人读）与 eval/report.json（CI 门禁读）。
  */
 
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";import { dirname, resolve } from "node:path";
@@ -24,6 +25,9 @@ const here = dirname(fileURLToPath(import.meta.url));
 const casesDir = resolve(here, "cases");
 const recordedDir = resolve(here, "recorded");
 const reportPath = resolve(here, "report.md");
+const reportJsonPath = resolve(here, "report.json");
+/** 显式要求现场跑并录制输出。 */
+const recordMode = process.argv.includes("--record");
 
 /**
  * live 模式直接调用 createApp，不经过 main.ts，所以这里自己加载 .env。
@@ -103,7 +107,7 @@ async function main(): Promise<void> {
     .map((name) => JSON.parse(readFileSync(resolve(casesDir, name), "utf8")) as EvalCase)
     .sort((a, b) => a.name.localeCompare(b.name));
 
-  const live = process.env.EVAL_LIVE === "1";
+  const live = process.env.EVAL_LIVE === "1" || recordMode;
   const results: CaseResult[] = [];
 
   for (const testCase of cases) {
@@ -119,8 +123,25 @@ async function main(): Promise<void> {
       durationMs = liveResult.durationMs;
       tokens = liveResult.tokens;
       source = "live";
+      // 录制：把模型输出写回 recorded，供离线回归使用。
+      if (recordMode && plan) {
+        mkdirSync(recordedDir, { recursive: true });
+        writeFileSync(file, JSON.stringify(plan, null, 2), "utf8");
+        console.log(`[record] 已保存 ${testCase.name}`);
+      }
     } else if (existsSync(file)) {
-      plan = JSON.parse(readFileSync(file, "utf8"));
+      // 单条录制文件损坏不应让整个评测崩溃：记为失败并给出可读原因。
+      try {
+        plan = JSON.parse(readFileSync(file, "utf8"));
+      } catch (error) {
+        results.push({
+          name: testCase.name,
+          passed: false,
+          errors: [`录制文件无法解析: ${(error as Error).message}`],
+          source: "recorded",
+        });
+        continue;
+      }
     } else {
       results.push({ name: testCase.name, passed: false, errors: [], source: "missing" });
       continue;
@@ -172,6 +193,28 @@ async function main(): Promise<void> {
 
   mkdirSync(recordedDir, { recursive: true });
   writeFileSync(reportPath, lines.join("\n"), "utf8");
+
+  // 机器可读报告：CI 门禁（scripts/check-eval-regression.ts）读这个文件。
+  const reportJson = {
+    mode: live ? "live" : "recorded",
+    generated_at: new Date().toISOString(),
+    pass_rate: rate,
+    passed,
+    scored: scored.length,
+    cases: results.map((result) => ({
+      name: result.name,
+      passed: result.passed,
+      source: result.source,
+      errors: result.errors,
+      duration_ms: result.durationMs ?? null,
+      tokens: result.tokens ?? null,
+    })),
+    error_counts: Object.fromEntries(topErrors),
+    avg_ms: Math.round(avgMs),
+    avg_tokens: Math.round(avgTokens),
+  };
+  writeFileSync(reportJsonPath, `${JSON.stringify(reportJson, null, 2)}\n`, "utf8");
+
   console.log(lines.join("\n"));
   if (!live && scored.length === 0) {
     console.log("\n提示：eval/recorded 下没有录制输出。先跑 EVAL_LIVE=1 生成，或手动放入计划的 JSON。");
