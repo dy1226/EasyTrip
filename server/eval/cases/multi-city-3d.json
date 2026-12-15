@@ -1,0 +1,16 @@
+{
+  "name": "双城三日-自然风光",
+  "request": {
+    "city": "成都",
+    "cities": [
+      { "city": "成都", "days": 2 },
+      { "city": "都江堰", "days": 1 }
+    ],
+    "start_date": "2026-04-10",
+    "end_date": "2026-04-12",
+    "travel_days": 3,
+    "transportation": "高铁",
+    "accommodation": "酒店",
+    "preferences": ["自然风光", "轻松不赶路"]
+  }
+}

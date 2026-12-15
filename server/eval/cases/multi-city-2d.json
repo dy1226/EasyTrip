@@ -1,0 +1,16 @@
+{
+  "name": "双城两日-短途",
+  "request": {
+    "city": "苏州",
+    "cities": [
+      { "city": "苏州", "days": 1 },
+      { "city": "无锡", "days": 1 }
+    ],
+    "start_date": "2026-09-12",
+    "end_date": "2026-09-13",
+    "travel_days": 2,
+    "transportation": "高铁",
+    "accommodation": "民宿",
+    "preferences": ["园林", "人文"]
+  }
+}

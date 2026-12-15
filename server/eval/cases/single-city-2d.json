@@ -1,0 +1,13 @@
+{
+  "name": "单城两日-美食",
+  "request": {
+    "city": "杭州",
+    "cities": [{ "city": "杭州", "days": 2 }],
+    "start_date": "2026-03-01",
+    "end_date": "2026-03-02",
+    "travel_days": 2,
+    "transportation": "地铁",
+    "accommodation": "民宿",
+    "preferences": ["美食"]
+  }
+}

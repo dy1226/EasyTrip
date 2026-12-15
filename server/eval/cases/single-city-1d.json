@@ -1,0 +1,14 @@
+{
+  "name": "单城一日-博物馆",
+  "request": {
+    "city": "西安",
+    "cities": [{ "city": "西安", "days": 1 }],
+    "start_date": "2026-05-20",
+    "end_date": "2026-05-20",
+    "travel_days": 1,
+    "transportation": "步行",
+    "accommodation": "青旅",
+    "preferences": ["博物馆", "历史"],
+    "free_text_input": "想去人少的时段"
+  }
+}

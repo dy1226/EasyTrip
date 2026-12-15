@@ -1,0 +1,20 @@
+node_modules
+frontend/node_modules
+server/node_modules
+frontend/dist
+server/dist
+server/data
+# 包管理器缓存：只影响构建上下文体积，与运行无关
+.npm-cache
+.uv-cache
+# 日志文件
+*.log
+.git
+.gitignore
+.env
+frontend/.env
+frontend/.env.local
+*.md
+.vscode
+.idea
+.venv

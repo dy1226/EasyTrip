@@ -1,0 +1,14 @@
+{
+  "name": "单城一日-亲子",
+  "request": {
+    "city": "上海",
+    "cities": [{ "city": "上海", "days": 1 }],
+    "start_date": "2026-06-01",
+    "end_date": "2026-06-01",
+    "travel_days": 1,
+    "transportation": "地铁",
+    "accommodation": "酒店",
+    "preferences": ["亲子", "室内"],
+    "free_text_input": "带孩子，节奏不要太赶"
+  }
+}

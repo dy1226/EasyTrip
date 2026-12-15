@@ -1,0 +1,41 @@
+services:
+  trip-planner:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        VITE_AMAP_WEB_JS_KEY: ${VITE_AMAP_WEB_JS_KEY:-}
+        VITE_AMAP_SECURITY_JS_CODE: ${VITE_AMAP_SECURITY_JS_CODE:-}
+    container_name: easytrip-pi
+    ports:
+      - "7860:7860"
+    environment:
+      # LLM（OpenAI 兼容）
+      - LLM_API_KEY=${LLM_API_KEY:-}
+      - LLM_BASE_URL=${LLM_BASE_URL:-https://api.openai.com/v1}
+      - LLM_MODEL_ID=${LLM_MODEL_ID:-gpt-4}
+      - LLM_TIMEOUT=${LLM_TIMEOUT:-600}
+      - PLANNER_MODEL_ID=${PLANNER_MODEL_ID:-}
+      - COLLECTOR_MODEL_ID=${COLLECTOR_MODEL_ID:-}
+      # 高德（唯一地图供应商）
+      - VITE_AMAP_WEB_KEY=${VITE_AMAP_WEB_KEY:-}
+      - VITE_AMAP_WEB_JS_KEY=${VITE_AMAP_WEB_JS_KEY:-}
+      - AMAP_QPS=${AMAP_QPS:-3}
+      # 记忆
+      - ENABLE_USER_MEMORY=${ENABLE_USER_MEMORY:-false}
+      - MEMORY_THRESHOLD=${MEMORY_THRESHOLD:-2.0}
+      - MIN_INIT_WEIGHT=${MIN_INIT_WEIGHT:-4.0}
+      - MEMORY_DECAY_FACTOR=${MEMORY_DECAY_FACTOR:-0.97}
+      - MEMORY_MAX_RECALL=${MEMORY_MAX_RECALL:-10}
+      - MEMORY_MAX_SINGLE_CONTENT=${MEMORY_MAX_SINGLE_CONTENT:-120}
+      # 成本
+      - TASK_TOKEN_BUDGET=${TASK_TOKEN_BUDGET:-400000}
+      - HOST=0.0.0.0
+      - PORT=7860
+      - LOG_LEVEL=${LOG_LEVEL:-info}
+    volumes:
+      - trip_data:/app/server/data
+    restart: unless-stopped
+
+volumes:
+  trip_data:

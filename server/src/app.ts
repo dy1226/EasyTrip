@@ -1,0 +1,121 @@
+/**
+ * 组装根（composition root）：唯一知道"具体实现"的地方。
+ * 所有依赖在这里实例化并注入用例；测试只需替换这里的实现。
+ */
+
+import Fastify from "fastify";
+import cors from "@fastify/cors";
+import websocket from "@fastify/websocket";
+import fastifyStatic from "@fastify/static";
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
+import { loadConfig, type AppConfig } from "./config/index.ts";
+import { createLogger, SystemClock } from "./adapters/system.ts";
+import { AmapRestClient } from "./adapters/amap/amap-rest.ts";
+import { AmapMcpServer } from "./adapters/amap/amap-mcp.ts";
+import { AmapPoiSearchProvider, BrowserSearchProvider } from "./adapters/browser/browser-search.ts";
+import { JsonlTaskRepository } from "./adapters/persistence/task-repository.ts";
+import { SqliteCacheStore, SqliteConversationStore, SqliteMemoryStore } from "./adapters/persistence/sqlite-stores.ts";
+import { InMemoryConversationStore } from "./adapters/persistence/in-memory-conversation-store.ts";
+import { MemoryManager, InMemoryStore } from "./application/memory-manager.ts";
+import { PlanTripUseCase } from "./application/plan-trip.ts";
+import { createChatUseCase } from "./application/chat.ts";
+import { PiAgentRunner } from "./adapters/pi/agent-runner.ts";
+import { WsHub } from "./adapters/web/ws-hub.ts";
+import { registerRoutes } from "./adapters/web/routes.ts";
+import type { AgentRunner, ConversationStore, MemoryStore } from "./ports/index.ts";
+
+export interface AppContext {
+  config: AppConfig;
+  app: ReturnType<typeof Fastify>;
+  agent: AgentRunner;
+  mcp: AmapMcpServer;
+  close(): Promise<void>;
+}
+
+export async function createApp(
+  overrides: { config?: AppConfig; memoryStore?: MemoryStore; conversationStore?: ConversationStore } = {},
+): Promise<AppContext> {
+  const config = overrides.config ?? loadConfig();
+  const logger = createLogger(config.logLevel);
+  const clock = new SystemClock();
+
+  const cache = new SqliteCacheStore(config);
+  const memoryStore = overrides.memoryStore ?? (process.env.NODE_ENV === "test" ? new InMemoryStore() : new SqliteMemoryStore(config));
+  await memoryStore.init();
+  const memory = new MemoryManager(memoryStore, config, clock, logger);
+
+  const conversations =
+    overrides.conversationStore ??
+    (process.env.NODE_ENV === "test" ? new InMemoryConversationStore() : new SqliteConversationStore(config));
+  await conversations.init();
+
+  const tasks = new JsonlTaskRepository(config);
+  await tasks.reconcileOnStartup();
+
+  const map = new AmapRestClient(config, clock, logger);
+  const content = new BrowserSearchProvider({ enabled: false }, logger);
+  // 默认景点来源：高德 POI；浏览器搜索保留接口位。
+  const poiSearch = new AmapPoiSearchProvider(map);
+
+  const mcp = new AmapMcpServer(config, logger);
+  const agent = new PiAgentRunner({ config, map, content: poiSearch, cache, clock, logger });
+
+  const hub = new WsHub();
+  const planTrip = new PlanTripUseCase({
+    tasks,
+    agent,
+    memory,
+    publish: (event) => hub.publish(event),
+    tokenBudget: config.cost.taskTokenBudget,
+  });
+  const chat = createChatUseCase({
+    config,
+    logger,
+    conversations,
+    patchPlan: (input) => agent.runChatPatch(input),
+  });
+
+  const app = Fastify({ logger: false, bodyLimit: 2 * 1024 * 1024 });
+  await app.register(cors, { origin: config.corsOrigins, credentials: true });
+  await app.register(websocket);
+
+  // 生产模式：同一进程托管前端构建产物（frontend/dist）。
+  const frontendDist = resolve(process.cwd(), "..", "frontend", "dist");
+  if (existsSync(frontendDist)) {
+    await app.register(fastifyStatic, { root: frontendDist, wildcard: false });
+    app.setNotFoundHandler((request, reply) => {
+      if (request.method === "GET" && !request.url.startsWith("/api")) {
+        return reply.sendFile("index.html");
+      }
+      return reply.code(404).send({ success: false, message: "Not Found" });
+    });
+    logger.info(`[web] 托管前端静态资源: ${frontendDist}`);
+  }
+
+  await registerRoutes(app, {
+    config,
+    tasks,
+    planTrip,
+    memory,
+    hub,
+    logger,
+    chat,
+    conversations,
+    onSettingsChanged: async () => {
+      logger.info("[settings] 运行时配置已更新（新任务使用新配置）");
+    },
+  });
+
+  return {
+    config,
+    app,
+    agent,
+    mcp,
+    async close() {
+      await agent.dispose();
+      await mcp.close();
+      await app.close();
+    },
+  };
+}

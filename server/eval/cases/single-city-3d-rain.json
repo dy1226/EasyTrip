@@ -1,0 +1,14 @@
+{
+  "name": "单城三日-雨天备选",
+  "request": {
+    "city": "广州",
+    "cities": [{ "city": "广州", "days": 3 }],
+    "start_date": "2026-08-15",
+    "end_date": "2026-08-17",
+    "travel_days": 3,
+    "transportation": "地铁",
+    "accommodation": "酒店",
+    "preferences": ["美食", "博物馆"],
+    "free_text_input": "八月多雨，希望有室内备选"
+  }
+}

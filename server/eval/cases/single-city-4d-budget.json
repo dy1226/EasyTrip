@@ -1,0 +1,14 @@
+{
+  "name": "单城四日-预算紧",
+  "request": {
+    "city": "重庆",
+    "cities": [{ "city": "重庆", "days": 4 }],
+    "start_date": "2026-07-01",
+    "end_date": "2026-07-04",
+    "travel_days": 4,
+    "transportation": "公交",
+    "accommodation": "青旅",
+    "preferences": ["美食", "夜景"],
+    "free_text_input": "预算有限，尽量选免费景点"
+  }
+}

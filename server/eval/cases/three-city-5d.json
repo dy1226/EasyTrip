@@ -1,0 +1,18 @@
+{
+  "name": "三城五日-混合",
+  "request": {
+    "city": "北京",
+    "cities": [
+      { "city": "北京", "days": 2 },
+      { "city": "天津", "days": 2 },
+      { "city": "秦皇岛", "days": 1 }
+    ],
+    "start_date": "2026-10-01",
+    "end_date": "2026-10-05",
+    "travel_days": 5,
+    "transportation": "高铁",
+    "accommodation": "酒店",
+    "preferences": ["历史", "海边", "美食"],
+    "free_text_input": "想在海边看一次日出"
+  }
+}

@@ -1,0 +1,141 @@
+/**
+ * 端口（Ports）：应用层只依赖这些接口，不依赖 pi、高德、Fastify、SQLite。
+ * 适配器在 `src/adapters/*` 中实现，测试可注入假实现。
+ */
+
+import type { Activity, TaskEvent, TaskSnapshot, TaskStatus, TaskStage, TripPlan, Usage } from "../contracts/index.ts";
+
+/** 地图能力：高德适配器（MCP 或 REST）实现。 */
+export interface MapProvider {
+  readonly name: string;
+  /** POI 文本搜索，返回原始文本（由 agent 侧提纯）。 */
+  searchPoi(keywords: string, city: string): Promise<string>;
+  /** 天气查询，返回原始文本。 */
+  getWeather(city: string): Promise<string>;
+  /** 地址转坐标；解析失败返回 null，绝不伪造默认坐标。 */
+  geocode(address: string, city: string): Promise<{ longitude: number; latitude: number } | null>;
+}
+
+/** 外部内容搜索（小红书 / 浏览器搜索的替换点）。 */
+export interface ContentSearchProvider {
+  readonly name: string;
+  searchAttractions(city: string, keywords: string, language: string): Promise<string>;
+}
+
+/** 单次 Agent 运行的结果。 */
+export interface AgentRunResult {
+  plan: TripPlan | null;
+  text: string;
+  /** 会话文件（JSONL），用于断线恢复。 */
+  sessionFile?: string;
+  usage?: { inputTokens: number; outputTokens: number };
+}
+
+export interface AgentRunnerOptions {
+  request: unknown;
+  taskId: string;
+  memorySnippet?: string;
+  onEvent?: (event: TaskEvent) => void;
+  onActivity?: (activity: Activity) => void;
+  /** 累计 token 用量回调（每次模型响应后触发）。 */
+  onUsage?: (usage: { inputTokens: number; outputTokens: number }) => void;
+  signal?: AbortSignal;
+}
+
+/** Agent 执行端口：pi 适配器实现，测试用脚本化假实现。 */
+export interface AgentRunner {
+  run(options: AgentRunnerOptions): Promise<AgentRunResult>;
+  dispose(): Promise<void>;
+}
+
+export interface TaskRecord {
+  taskId: string;
+  status: TaskStatus;
+  stage: TaskStage;
+  progress: number;
+  message: string;
+  activities: Activity[];
+  /** 累计 token 用量。 */
+  usage?: Usage;
+  result?: unknown;
+  error?: string;
+  requestPayload?: unknown;
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** 任务仓库：内存 + JSONL 事件日志（事件溯源）。 */
+export interface TaskRepository {
+  create(taskId: string, requestPayload: unknown): Promise<TaskRecord>;
+  append(taskId: string, event: Omit<TaskEvent, "task_id" | "at"> & { at?: number }): Promise<TaskRecord | null>;
+  get(taskId: string): Promise<TaskRecord | null>;
+  snapshot(taskId: string): Promise<TaskSnapshot | null>;
+  list(limit: number): Promise<TaskRecord[]>;
+  /** 服务启动时把非终态任务标记为失败（后台协程已随进程消失）。 */
+  reconcileOnStartup(): Promise<number>;
+}
+
+export interface MemoryItem {
+  memoryId: string;
+  content: string;
+  source: string;
+  weight: number;
+  createTime: number;
+  lastAccessTime: number;
+}
+
+/** 记忆存储端口：SQLite 或内存实现。 */
+export interface MemoryStore {
+  init(): Promise<void>;
+  save(userId: string, item: MemoryItem): Promise<void>;
+  /** 批量写回（衰减后的权重需要持久化）。 */
+  saveMany?(userId: string, items: MemoryItem[]): Promise<void>;
+  listAll(userId: string): Promise<MemoryItem[]>;
+  delete(userId: string, memoryId: string): Promise<boolean>;
+  clear(userId: string): Promise<void>;
+}
+
+/** 通用键值缓存端口（POI/天气/图片均复用）。 */
+export interface CacheStore {
+  get<T>(key: string): Promise<T | null>;
+  set<T>(key: string, value: T, ttlSeconds: number): Promise<void>;
+}
+
+/** 一条对话消息。 */
+export interface ChatMessageRecord {
+  role: "user" | "assistant";
+  content: string;
+  at: number;
+}
+
+/** 一个对话会话（按 plan 关联，按 user_id 隔离）。 */
+export interface ConversationRecord {
+  id: string;
+  userId: string;
+  planId?: string;
+  title: string;
+  updatedAt: number;
+}
+
+/** 对话持久化端口：SQLite 或内存实现。所有方法都必须校验 user_id。 */
+export interface ConversationStore {
+  init(): Promise<void>;
+  createConversation(userId: string, planId?: string, title?: string): Promise<ConversationRecord>;
+  getConversation(userId: string, conversationId: string): Promise<ConversationRecord | null>;
+  listConversations(userId: string): Promise<ConversationRecord[]>;
+  appendMessage(userId: string, conversationId: string, message: ChatMessageRecord): Promise<void>;
+  listMessages(userId: string, conversationId: string, limit?: number): Promise<ChatMessageRecord[]>;
+  deleteConversation(userId: string, conversationId: string): Promise<boolean>;
+}
+
+export interface Logger {
+  debug(msg: string, extra?: Record<string, unknown>): void;
+  info(msg: string, extra?: Record<string, unknown>): void;
+  warn(msg: string, extra?: Record<string, unknown>): void;
+  error(msg: string, extra?: Record<string, unknown>): void;
+}
+
+export interface Clock {
+  now(): number;
+  sleep(ms: number): Promise<void>;
+}
