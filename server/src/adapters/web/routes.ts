@@ -8,7 +8,7 @@ import { z } from "zod";
 import type { AppConfig } from "../../config/index.ts";
 import type { ConversationStore, TaskRepository } from "../../ports/index.ts";
 import type { PlanTripUseCase } from "../../application/plan-trip.ts";
-import { RequestValidationError } from "../../application/plan-trip.ts";
+import { RequestValidationError, RetryError } from "../../application/plan-trip.ts";
 import type { MemoryManager } from "../../application/memory-manager.ts";
 import type { ChatPayload, ChatResult } from "../../application/chat.ts";
 import type { WsHub } from "./ws-hub.ts";
@@ -64,14 +64,30 @@ export async function registerRoutes(app: FastifyInstance, deps: RouteDeps): Pro
     return { success: cancelled, message: cancelled ? "已请求取消" : "任务不在执行中" };
   });
 
+  app.post<{ Params: { taskId: string } }>("/api/trip/retry-day/:taskId", async (request, reply) => {
+    const body = z.object({
+      day_index: z.number().int().nonnegative(), version: z.number().int().positive(),
+      user_id: z.string().max(128).default(""),
+    }).safeParse(request.body);
+    if (!body.success || !z.string().uuid().safeParse(request.params.taskId).success)
+      return reply.code(400).send({ success: false, message: "无效的行程编号、日期或版本" });
+    try {
+      return await deps.planTrip.retryDay(request.params.taskId, body.data.day_index, body.data.version, body.data.user_id);
+    } catch (error) {
+      if (error instanceof RetryError) return reply.code(error.status).send({ success: false, message: error.message });
+      throw error;
+    }
+  });
+
   app.get("/api/trip/history", async (_request, reply) => {
     const records = await deps.tasks.list(100);
     const history = records
-      .filter((record) => record.status === "completed" && record.result)
+      .filter((record) => (record.status === "completed" || record.status === "partial") && record.result)
       .map((record) => {
         const result = record.result as { plan_id?: string; data?: { city?: string; cities?: string[]; start_date?: string; end_date?: string; days?: unknown[]; overall_suggestions?: string } };
         const data = result.data ?? {};
         return HistoryItemSchema.parse({
+          partial: record.status === "partial",
           plan_id: result.plan_id ?? record.taskId,
           task_id: record.taskId,
           city: data.city ?? "",
@@ -113,7 +129,19 @@ export async function registerRoutes(app: FastifyInstance, deps: RouteDeps): Pro
   app.post("/api/chat", async (request, reply) => {
     const body = (request.body ?? {}) as ChatPayload;
     if (!body.message?.trim()) return reply.code(400).send({ success: false, message: "消息不能为空" });
+    let originalRequest;
+    if (body.mode === "patch" && body.plan_id) {
+      if (!z.string().uuid().safeParse(body.plan_id).success)
+        return reply.code(400).send({ success: false, response: "行程编号无效" });
+      const task = await deps.tasks.get(body.plan_id);
+      if (task?.status === "partial") return reply.code(409).send({ success: false, response: "请先修复失败日期" });
+      const parsed = TripRequestSchema.safeParse(task?.requestPayload);
+      if (!parsed.success || parsed.data.user_id !== (body.user_id ?? ""))
+        return reply.code(404).send({ success: false, response: "无法取得原始行程请求" });
+      originalRequest = parsed.data;
+    }
     const result = await deps.chat({
+      request: originalRequest,
       message: body.message,
       plan: body.plan,
       history: body.history,

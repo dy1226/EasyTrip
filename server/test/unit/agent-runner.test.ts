@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { mkdtempSync } from "node:fs";
+import { createServer } from "node:http";
+import { once } from "node:events";
+import { score, type Turn } from "../../eval/score.ts";
+import { normalizeTripRequest } from "../../src/contracts/index.ts";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "../../src/config/index.ts";
@@ -59,6 +63,61 @@ const config = () =>
   });
 
 describe.skipIf(!canLoadSdk)("PiAgentRunner 装配（需要 Node 22+）", () => {
+  it.each([false, true])("本地 SDK 缺天重试，耗尽修复轮次=%s", async exhausted => {
+    const { PiAgentRunner } = await import("../../src/adapters/pi/agent-runner.ts");
+    const file = (folder: string) => JSON.parse(readFileSync(
+      new URL(`../../eval/${folder}/single-city-4d-budget.json`, import.meta.url), "utf8",
+    ));
+    const request = normalizeTripRequest(file("cases").request);
+    const { attempts } = file("fixtures");
+    if (exhausted) attempts.splice(1, 1, attempts[0], attempts[0]);
+    let index = 0;
+    const server = createServer((req, res) => {
+      req.resume();
+      const plan = attempts[index++];
+      res.writeHead(200, { "Content-Type": "text/event-stream" });
+      const delta = plan ? {
+        role: "assistant", tool_calls: [{
+          index: 0, id: "call_" + index, type: "function",
+          function: { name: "submit_trip_plan", arguments: JSON.stringify(plan) },
+        }],
+      } : { role: "assistant", content: "结束" };
+      for (const chunk of [
+        { choices: [{ index: 0, delta, finish_reason: null }] },
+        { choices: [{ index: 0, delta: {}, finish_reason: plan ? "tool_calls" : "stop" }] },
+        { choices: [], usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } },
+      ]) res.write(`data: ${JSON.stringify({ id: "test", model: "test-model", ...chunk })}\n\n`);
+      res.end("data: [DONE]\n\n");
+    });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    try {
+      const address = server.address();
+      if (!address || typeof address === "string") throw new Error("测试端口不可用");
+      const cfg = config();
+      cfg.settings.openai_base_url = `http://127.0.0.1:${address.port}/v1`;
+      const runner = new PiAgentRunner({ config: cfg, map, content, cache, clock, logger });
+      const turns: Turn[] = [];
+      const result = await runner.run({ request, taskId: "eval-sdk", onTurn: t => turns.push(t) });
+      if (exhausted) {
+        expect(index).toBe(3);
+        expect(result.plan).toBeNull();
+        expect(result.partial?.recovery.failed.map(f => f.day_index)).toEqual([1, 2, 3]);
+        expect(result.partial?.days[0]?.attractions).toHaveLength(1);
+        return;
+      }
+      expect(result.plan?.days).toHaveLength(4);
+      const c = score("重庆", request, { turns }, "live");
+      expect(c.attempts.map(a => a.accepted)).toEqual([false, true]);
+      expect(c.attempts[0]?.issues.map(i => i.code)).toContain("DAY_COUNT");
+      expect(c.status).toBe("repaired");
+      expect(c.tokens).toBe(15 * index);
+    } finally {
+      server.close();
+      server.closeAllConnections();
+    }
+  });
+
   it("没有额外工具时也能构造（MCP 不可用不阻塞）", async () => {
     const { PiAgentRunner } = await import("../../src/adapters/pi/agent-runner.ts");
     const runner = new PiAgentRunner({ config: config(), map, content, cache, clock, logger });

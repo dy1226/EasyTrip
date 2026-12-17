@@ -1,0 +1,18 @@
+{
+  "fixture_only": true,
+  "name": "无提交-工具中断",
+  "request": {
+    "city": "武汉",
+    "cities": [
+      {
+        "city": "武汉",
+        "days": 1
+      }
+    ],
+    "start_date": "2026-11-08",
+    "end_date": "2026-11-08",
+    "travel_days": 1,
+    "transportation": "公交",
+    "accommodation": "民宿"
+  }
+}

@@ -4,7 +4,7 @@ import { z } from "zod";
  * 任务与 WebSocket 事件契约（前后端共享）。
  *
  * 任务状态机：
- *   queued -> running -> completed | failed | cancelled
+ *   queued -> running -> completed | partial | failed | cancelled
  *   running 内部用 stage 表达子阶段（collecting / planning / validating）。
  */
 
@@ -12,6 +12,7 @@ export const TaskStatusSchema = z.enum([
   "queued",
   "running",
   "completed",
+  "partial",
   "failed",
   "cancelled",
 ]);
@@ -24,6 +25,7 @@ export const TaskStageSchema = z.enum([
   "planning",
   "validating",
   "completed",
+  "partial",
   "failed",
   "cancelled",
 ]);
@@ -60,7 +62,7 @@ export const TaskEventSchema = z.object({
   error: z.string().optional(),
   /** 累计 token 用量（latest wins，重放时覆盖而不是累加）。 */
   usage: UsageSchema.optional(),
-  /** 仅在 completed 事件或快照中出现。 */
+  /** 仅在 completed / partial 事件或快照中出现。 */
   result: z.any().optional(),
   /** 仅失败事件携带，供前端回填表单重试。 */
   request_payload: z.any().optional(),
@@ -87,6 +89,7 @@ export type TaskSnapshot = z.infer<typeof TaskSnapshotSchema>;
 
 /** 历史计划摘要（GET /api/trip/history）。 */
 export const HistoryItemSchema = z.object({
+  partial: z.boolean().optional(),
   plan_id: z.string(),
   task_id: z.string(),
   city: z.string(),

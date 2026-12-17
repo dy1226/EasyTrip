@@ -33,6 +33,7 @@ const { state, isRunning } = usePlanner()
 
 const progress = computed(() => Math.round(state.progress))
 const title = computed(() => {
+  if (state.status === 'partial') return '行程部分完成'
   if (state.status === 'completed') return '规划完成'
   if (state.status === 'failed') return '规划失败'
   if (state.status === 'cancelled') return '已取消'

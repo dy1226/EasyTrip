@@ -1,0 +1,18 @@
+{
+  "fixture_only": true,
+  "name": "日期偏移-重试仍失败",
+  "request": {
+    "city": "南京",
+    "cities": [
+      {
+        "city": "南京",
+        "days": 1
+      }
+    ],
+    "start_date": "2026-11-08",
+    "end_date": "2026-11-08",
+    "travel_days": 1,
+    "transportation": "公交",
+    "accommodation": "民宿"
+  }
+}

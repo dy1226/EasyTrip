@@ -1,0 +1,87 @@
+{
+  "attempts": [
+    {
+      "city": "成都",
+      "start_date": "2026-04-10",
+      "end_date": "2026-04-12",
+      "days": [
+        {
+          "day_index": 0,
+          "date": "2026-04-10",
+          "city": "成都",
+          "attractions": [
+            {
+              "name": "成都示例景点"
+            }
+          ],
+          "meals": [
+            {
+              "type": "breakfast",
+              "name": "breakfast"
+            },
+            {
+              "type": "lunch",
+              "name": "lunch"
+            },
+            {
+              "type": "dinner",
+              "name": "dinner"
+            }
+          ]
+        },
+        {
+          "day_index": 1,
+          "date": "2026-04-11",
+          "city": "成都",
+          "attractions": [
+            {
+              "name": "成都示例景点"
+            }
+          ],
+          "meals": [
+            {
+              "type": "breakfast",
+              "name": "breakfast"
+            },
+            {
+              "type": "lunch",
+              "name": "lunch"
+            },
+            {
+              "type": "dinner",
+              "name": "dinner"
+            }
+          ]
+        },
+        {
+          "day_index": 2,
+          "date": "2026-04-12",
+          "city": "都江堰",
+          "attractions": [
+            {
+              "name": "都江堰示例景点"
+            }
+          ],
+          "meals": [
+            {
+              "type": "breakfast",
+              "name": "breakfast"
+            },
+            {
+              "type": "lunch",
+              "name": "lunch"
+            },
+            {
+              "type": "dinner",
+              "name": "dinner"
+            }
+          ]
+        }
+      ],
+      "cities": [
+        "成都",
+        "都江堰"
+      ]
+    }
+  ]
+}

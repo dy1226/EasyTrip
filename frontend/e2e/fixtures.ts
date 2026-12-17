@@ -27,6 +27,11 @@ export const plan: TripPlan = {
       day_index: 0,
       city: '杭州',
       description: '西湖环线',
+      verification: {
+        source: 'amap', known_minutes: 120, limit_minutes: 480,
+        pois: [{ status: 'verified', id: 'demo' }, { status: 'unknown', reason: '存在同名景点' }],
+        routes: [{ mode: 'walking', minutes: null, reason: '路段端点待确认' }],
+      },
       attractions: [
         {
           name: '断桥残雪',
@@ -35,6 +40,7 @@ export const plan: TripPlan = {
           visit_duration: 60,
           location: { longitude: 120.155, latitude: 30.259 },
         },
+        { name: '待核实景点', visit_duration: 60 },
       ],
       meals: [
         { type: 'breakfast', name: '片儿川' },
@@ -65,7 +71,7 @@ const json = (data: unknown) => ({ status: 200, contentType: 'application/json',
 
 interface BackendOptions {
   /** 任务最终状态：成功下发完成事件，失败下发 failed 事件。 */
-  outcome?: 'completed' | 'failed'
+  outcome?: 'completed' | 'partial' | 'failed'
   history?: unknown[]
   memory?: unknown[]
   chatReply?: string
@@ -136,7 +142,15 @@ export async function mockBackend(page: Page, options: BackendOptions = {}) {
       updated_at: Date.now(),
     }
     ws.send(JSON.stringify({ type: 'snapshot', data: snapshot }))
-    if (outcome === 'completed') {
+    if (outcome === 'partial') {
+      const partial = structuredClone(plan)
+      partial.recovery = { version: 1, failed: [{ day_index: 1, reason: '时间冲突' }] }
+      partial.days[1]!.attractions = []
+      ws.send(JSON.stringify({ type: 'event', data: {
+        task_id: taskId, status: 'partial', stage: 'partial', progress: 100, message: '有一天需要重试',
+        result: { plan_id: 'plan-e2e', data: partial }, at: Date.now(),
+      } }))
+    } else if (outcome === 'completed') {
       ws.send(
         JSON.stringify({
           type: 'event',

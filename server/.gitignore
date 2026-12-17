@@ -3,3 +3,8 @@ dist/
 data/
 .env
 *.log
+eval/recorded/
+eval/report.json
+eval/latest.md
+eval/live.*
+eval/replay.*

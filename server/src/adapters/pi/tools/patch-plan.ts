@@ -5,14 +5,15 @@
  * agent 不需要整份重写计划，而是提交一个最小的结构化补丁：
  *   1. PlanPatchSchema 结构校验；
  *   2. applyPlanPatch 应用到当前计划（纯函数，不改原对象）；
- *   3. validateItinerary + validateCityAllocation 内容校验；
+ *   3. planIssues 内容校验；
  *   4. 失败时把错误文本作为工具结果回传，模型据此修正后重试。
  */
 
+import type { VerifyPlan } from "../../../application/verify-plan.ts";
 import { defineTool, type ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { PlanPatchSchema, type TripPlan, type TripRequest } from "../../../contracts/index.ts";
-import { applyPlanPatch, validateCityAllocation, validateItinerary } from "../../../domain/itinerary.ts";
+import { applyPlanPatch, planIssues } from "../../../domain/itinerary.ts";
 
 /** TypeBox 版本的补丁参数（手写，与 contracts 的 zod 版本对齐，两道关卡）。 */
 export const PlanPatchParameters = Type.Object({
@@ -74,8 +75,9 @@ export interface PatchPlanController {
 export function createPatchPlanTool(
   controller: PatchPlanController,
   request?: TripRequest,
+  verify?: VerifyPlan,
 ): ToolDefinition<typeof PlanPatchParameters, unknown> {
-  return defineTool({
+  return defineTool<typeof PlanPatchParameters, unknown>({
     name: "patch_trip_plan",
     label: "局部修改行程",
     description:
@@ -83,6 +85,9 @@ export function createPatchPlanTool(
       "修改后计划仍必须日期连续、每天有三餐和景点；校验失败会返回错误列表，请修正后重新提交。",
     parameters: PlanPatchParameters,
     execute: async (_toolCallId, params) => {
+      if (controller.attempts >= 3) return {
+        content: [{ type: "text" as const, text: "修复次数已用完。" }], details: {}, isError: true, terminate: true,
+      };
       controller.attempts += 1;
       const parsed = PlanPatchSchema.safeParse(params);
       if (!parsed.success) {
@@ -99,7 +104,7 @@ export function createPatchPlanTool(
 
       let next: TripPlan;
       try {
-        next = applyPlanPatch(controller.plan, parsed.data);
+        next = applyPlanPatch(structuredClone(controller.plan), parsed.data);
       } catch (error) {
         return {
           content: [{ type: "text" as const, text: `补丁无法应用：${(error as Error).message}。` }],
@@ -108,12 +113,16 @@ export function createPatchPlanTool(
         };
       }
 
-      const errors = validateItinerary(next);
-      if (request) errors.push(...validateCityAllocation(request, next));
+      const issues = planIssues(next, request);
+      if (!request && next.days.some((day, i) => day.city !== controller.plan.days[i]?.city)) {
+        issues.push({ code: "CITY", message: "城市与原行程不一致" });
+      }
+      if (verify && !issues.length) issues.push(...await verify(next));
+      const errors = issues.map(i => `[${i.code}] ${i.message}`);
       if (errors.length > 0) {
         return {
           content: [{ type: "text" as const, text: `修改后的计划不合法：${errors.join("；")}。请修正后重新提交。` }],
-          details: {},
+          details: { issues },
           isError: true,
         };
       }

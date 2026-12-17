@@ -15,14 +15,34 @@
             <weather v-if="weatherFor(day.date)" :w="weatherFor(day.date)!" />
           </header>
 
+          <div v-if="failure(day.day_index)" class="retry-day">
+            <p class="pending">{{ failure(day.day_index)?.reason }}</p>
+            <button type="button" class="btn btn-sm" :disabled="retrying !== null && retrying !== undefined"
+              @click.stop="emit('retry', day.day_index)">
+              {{ retrying === day.day_index ? '正在重试…' : `重新规划第 ${day.day_index + 1} 天` }}
+            </button>
+          </div>
+          <template v-else>
           <p v-if="day.transfer_info" class="transfer-info">{{ day.transfer_info }}</p>
           <p v-if="day.description" class="desc">{{ day.description }}</p>
 
+          <p v-if="day.verification" class="muted small">
+            游玩及景点间交通已知 {{ day.verification.known_minutes }} 分钟 / 上限 {{ day.verification.limit_minutes }} 分钟
+            <span v-if="day.verification.routes.some(r => r.minutes === null)" class="pending"> · 交通时间未核全</span>
+          </p>
           <div class="stops">
             <div v-for="(spot, i) in day.attractions" :key="spot.name + i" class="stop">
               <span class="pin" />
               <div>
+                <p v-if="i && day.verification?.routes[i - 1]" class="muted small">
+                  {{ routeText(day.verification.routes[i - 1]) }}
+                </p>
                 <strong>{{ spot.name }}</strong>
+                <template v-if="day.verification">
+                  <span v-if="day.verification.pois[i]?.status === 'verified'" class="chip accent"
+                    :title="day.verification.pois[i]?.id">高德已核实</span>
+                  <p v-else class="pending small">待确认 · {{ day.verification.pois[i]?.reason }}</p>
+                </template>
                 <span v-if="spot.category" class="chip">{{ spot.category }}</span>
                 <p class="muted small">{{ spot.address || '地址未提供' }}<span v-if="spot.visit_duration"> · 约 {{ spot.visit_duration }} 分钟</span></p>
                 <p v-if="spot.description" class="small">{{ spot.description }}</p>
@@ -38,6 +58,7 @@
             </div>
             <div v-if="day.hotel" class="hotel">🏨 {{ day.hotel.name }}<span v-if="day.hotel.price_range" class="muted"> · {{ day.hotel.price_range }}</span></div>
           </div>
+          </template>
         </li>
       </ol>
 
@@ -48,6 +69,7 @@
           <div class="cities">
             <span v-for="city in plan.cities" :key="city" class="chip sea">{{ city }}</span>
           </div>
+          <p v-if="plan.recovery" class="pending small">部分日期待修复，预算仅含已确认的日程及预留交通费。</p>
           <div v-if="plan.budget" class="budget">
             <h4>预算估算</h4>
             <div class="budget-row"><span>景点门票</span><span class="mono">¥{{ plan.budget.total_attractions }}</span></div>
@@ -57,6 +79,8 @@
             <div v-if="plan.budget.total_inter_city_transport" class="budget-row"><span>城际交通</span><span class="mono">¥{{ plan.budget.total_inter_city_transport }}</span></div>
             <div class="budget-row total"><span>合计</span><span class="mono">¥{{ plan.budget.total }}</span></div>
           </div>
+          <p v-if="plan.days[0]?.verification" class="muted small">按景点门票、餐饮、住宿（末日除外）和预估交通费汇总。路线耗时仅为查询时估算，未包含用餐及跨城时间。</p>
+          <p v-for="warning in plan.budget_warnings" :key="warning" class="small pending">{{ warning }}</p>
           <p v-if="plan.overall_suggestions" class="suggestions">{{ plan.overall_suggestions }}</p>
         </div>
 
@@ -78,7 +102,9 @@ import { computed, defineComponent, h, nextTick, onMounted, ref, watch } from 'v
 import type { TripPlan, WeatherInfo } from '@/types'
 import { getRuntimeMapJsKey } from '@/services/api'
 
-const props = defineProps<{ plan: TripPlan }>()
+const props = defineProps<{ plan: TripPlan; retrying?: number | null }>()
+const emit = defineEmits<{ (e: 'retry', index: number): void }>()
+const failure = (index: number) => props.plan.recovery?.failed.find(f => f.day_index === index)
 
 const Weather = defineComponent({
   props: { w: { type: Object as () => WeatherInfo, required: true } },
@@ -97,6 +123,10 @@ let mapInstance: any = null
 let markers: any[] = []
 
 const weatherFor = (date: string) => props.plan.weather_info?.find((w) => w.date === date)
+const routeText = (r: { mode: 'walking' | 'driving' | 'transit'; minutes: number | null; reason?: string }) => {
+  const mode = { walking: '步行', driving: '驾车', transit: '公共交通' }[r.mode]
+  return r.minutes === null ? `从上一景点出发 · ${mode}时间待确认（${r.reason}）` : `从上一景点出发 · ${mode}约 ${r.minutes} 分钟`
+}
 const mealLabel = (type: string) =>
   ({ breakfast: '早', lunch: '午', dinner: '晚', snack: '点' })[type] ?? type
 
@@ -155,6 +185,8 @@ onMounted(renderMap)
 .side { display: flex; flex-direction: column; gap: 14px; position: sticky; top: 88px; }
 .side-title { font-size: 15px; margin-bottom: 8px; }
 .cities { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.retry-day { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.pending { color: #986015; }
 .budget { margin-top: 14px; }
 .budget h4 { margin: 0 0 6px; font-size: 13px; letter-spacing: 0.05em; text-transform: uppercase; color: var(--ink-faint); }
 .budget-row { display: flex; justify-content: space-between; font-size: 13px; padding: 3px 0; }

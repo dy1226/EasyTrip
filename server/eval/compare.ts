@@ -12,6 +12,7 @@ export interface EvalBaseline {
   pass_rate: number;
   scored: number;
   passed_cases: string[];
+  outcomes: Record<string, string>;
   error_counts: Record<string, number>;
 }
 
@@ -20,13 +21,21 @@ export interface EvalReport {
   pass_rate: number;
   passed: number;
   scored: number;
-  cases: Array<{ name: string; passed: boolean; source: string; errors: string[] }>;
+  cases: Array<{ name: string; passed: boolean; source: string; errors: string[]; status?: string; attempts?: { issues: { code: string }[] }[] }>;
   error_counts: Record<string, number>;
 }
 
 /** 返回问题列表；空数组表示没有回归。 */
 export function compareEval(report: EvalReport, baseline: EvalBaseline): string[] {
   const problems: string[] = [];
+
+  if (report.mode !== baseline.mode) problems.push("评测模式不一致");
+  if (report.scored !== baseline.scored) problems.push("评分数量改变");
+  const outcomes = toBaseline(report).outcomes;
+  if (!baseline.outcomes) return ["基线缺少逐次提交结果"];
+  for (const [name, expected] of Object.entries(baseline.outcomes)) {
+    if (outcomes[name] !== expected) problems.push(`提交轨迹变更：${name}，预期 ${expected}，实际 ${outcomes[name] ?? "缺失"}`);
+  }
 
   if (report.pass_rate < baseline.pass_rate) {
     problems.push(`通过率下降：${baseline.pass_rate}% -> ${report.pass_rate}%`);
@@ -52,6 +61,10 @@ export function toBaseline(report: EvalReport): EvalBaseline {
     mode: report.mode,
     pass_rate: report.pass_rate,
     scored: report.scored,
+    outcomes: Object.fromEntries(report.cases.map(c => {
+      const sequence = c.attempts?.map(a => a.issues.map(i => i.code).join("+") || "OK");
+      return [c.name, [c.status, sequence?.join(" -> "), c.errors.join("+")].filter(Boolean).join(" | ")];
+    })),
     passed_cases: report.cases.filter((item) => item.passed).map((item) => item.name),
     error_counts: report.error_counts,
   };

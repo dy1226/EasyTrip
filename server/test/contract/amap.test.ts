@@ -24,6 +24,29 @@ function mockFetch(payload: unknown, status = 200) {
 }
 
 describe("AmapRestClient（契约）", () => {
+  it("结构化 POI 保留 ID 和行政区，丢弃缺失或非法坐标", async () => {
+    mockFetch({ status: "1", pois: [
+      { id: "A", name: "西湖", cityname: "杭州市", adname: "西湖区", location: "120.14,30.25" },
+      { id: "B", name: "西湖", location: "181,0" }, { name: "无坐标", location: [] },
+    ] });
+    const client = new AmapRestClient(config("test-key"), clock, logger);
+    expect(await client.findPois("西湖", "杭州")).toMatchObject([
+      { id: "A", city: "杭州市", district: "西湖区", location: { longitude: 120.14, latitude: 30.25 } },
+    ]);
+  });
+
+  it("路线区分公交与步行驾车，秒向上取整，空响应不算零分钟", async () => {
+    const p = { id: "A", name: "景点", city: "杭州", district: "", address: "",
+      location: { longitude: 120.14, latitude: 30.25 } };
+    const client = new AmapRestClient(config("test-key"), clock, logger);
+    const calls = mockFetch({ status: "1", route: { transits: [{ duration: "121" }], paths: [{ duration: "120" }] } });
+    expect(await client.routeMinutes(p, p, "transit")).toBe(3);
+    expect(calls[0]).toContain("/transit/integrated");
+    expect(await client.routeMinutes(p, p, "walking")).toBe(2);
+    mockFetch({ status: "1", route: { paths: [] } });
+    expect(await client.routeMinutes(p, p, "driving")).toBeNull();
+  });
+
   it("解析地理编码 location 字符串", async () => {
     const calls = mockFetch({ status: "1", geocodes: [{ location: "120.155070,30.274084" }] });
     const client = new AmapRestClient(config("test-key"), clock, logger);

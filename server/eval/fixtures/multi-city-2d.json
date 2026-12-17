@@ -1,0 +1,121 @@
+{
+  "attempts": [
+    {
+      "city": "苏州",
+      "start_date": "2026-09-12",
+      "end_date": "2026-09-13",
+      "days": [
+        {
+          "day_index": 0,
+          "date": "2026-09-12",
+          "city": "苏州",
+          "attractions": [
+            {
+              "name": "苏州示例景点"
+            }
+          ],
+          "meals": [
+            {
+              "type": "breakfast",
+              "name": "breakfast"
+            },
+            {
+              "type": "lunch",
+              "name": "lunch"
+            },
+            {
+              "type": "dinner",
+              "name": "dinner"
+            }
+          ]
+        },
+        {
+          "day_index": 1,
+          "date": "2026-09-13",
+          "city": "苏州",
+          "attractions": [
+            {
+              "name": "无锡示例景点"
+            }
+          ],
+          "meals": [
+            {
+              "type": "breakfast",
+              "name": "breakfast"
+            },
+            {
+              "type": "lunch",
+              "name": "lunch"
+            },
+            {
+              "type": "dinner",
+              "name": "dinner"
+            }
+          ]
+        }
+      ],
+      "cities": [
+        "苏州"
+      ]
+    },
+    {
+      "city": "苏州",
+      "start_date": "2026-09-12",
+      "end_date": "2026-09-13",
+      "days": [
+        {
+          "day_index": 0,
+          "date": "2026-09-12",
+          "city": "苏州",
+          "attractions": [
+            {
+              "name": "苏州示例景点"
+            }
+          ],
+          "meals": [
+            {
+              "type": "breakfast",
+              "name": "breakfast"
+            },
+            {
+              "type": "lunch",
+              "name": "lunch"
+            },
+            {
+              "type": "dinner",
+              "name": "dinner"
+            }
+          ]
+        },
+        {
+          "day_index": 1,
+          "date": "2026-09-13",
+          "city": "无锡",
+          "attractions": [
+            {
+              "name": "无锡示例景点"
+            }
+          ],
+          "meals": [
+            {
+              "type": "breakfast",
+              "name": "breakfast"
+            },
+            {
+              "type": "lunch",
+              "name": "lunch"
+            },
+            {
+              "type": "dinner",
+              "name": "dinner"
+            }
+          ]
+        }
+      ],
+      "cities": [
+        "苏州",
+        "无锡"
+      ]
+    }
+  ]
+}

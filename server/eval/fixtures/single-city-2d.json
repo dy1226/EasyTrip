@@ -1,0 +1,62 @@
+{
+  "attempts": [
+    {
+      "city": "杭州",
+      "start_date": "2026-03-01",
+      "end_date": "2026-03-02",
+      "days": [
+        {
+          "day_index": 0,
+          "date": "2026-03-01",
+          "city": "杭州",
+          "attractions": [
+            {
+              "name": "杭州示例景点"
+            }
+          ],
+          "meals": [
+            {
+              "type": "breakfast",
+              "name": "breakfast"
+            },
+            {
+              "type": "lunch",
+              "name": "lunch"
+            },
+            {
+              "type": "dinner",
+              "name": "dinner"
+            }
+          ]
+        },
+        {
+          "day_index": 1,
+          "date": "2026-03-02",
+          "city": "杭州",
+          "attractions": [
+            {
+              "name": "杭州示例景点"
+            }
+          ],
+          "meals": [
+            {
+              "type": "breakfast",
+              "name": "breakfast"
+            },
+            {
+              "type": "lunch",
+              "name": "lunch"
+            },
+            {
+              "type": "dinner",
+              "name": "dinner"
+            }
+          ]
+        }
+      ],
+      "cities": [
+        "杭州"
+      ]
+    }
+  ]
+}

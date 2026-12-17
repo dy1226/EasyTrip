@@ -1,0 +1,144 @@
+{
+  "attempts": [
+    {
+      "city": "重庆",
+      "start_date": "2026-07-01",
+      "end_date": "2026-07-01",
+      "days": [
+        {
+          "day_index": 0,
+          "date": "2026-07-01",
+          "city": "重庆",
+          "attractions": [
+            {
+              "name": "重庆示例景点"
+            }
+          ],
+          "meals": [
+            {
+              "type": "breakfast",
+              "name": "breakfast"
+            },
+            {
+              "type": "lunch",
+              "name": "lunch"
+            },
+            {
+              "type": "dinner",
+              "name": "dinner"
+            }
+          ]
+        }
+      ],
+      "cities": [
+        "重庆"
+      ]
+    },
+    {
+      "city": "重庆",
+      "start_date": "2026-07-01",
+      "end_date": "2026-07-04",
+      "days": [
+        {
+          "day_index": 0,
+          "date": "2026-07-01",
+          "city": "重庆",
+          "attractions": [
+            {
+              "name": "重庆示例景点"
+            }
+          ],
+          "meals": [
+            {
+              "type": "breakfast",
+              "name": "breakfast"
+            },
+            {
+              "type": "lunch",
+              "name": "lunch"
+            },
+            {
+              "type": "dinner",
+              "name": "dinner"
+            }
+          ]
+        },
+        {
+          "day_index": 1,
+          "date": "2026-07-02",
+          "city": "重庆",
+          "attractions": [
+            {
+              "name": "重庆示例景点"
+            }
+          ],
+          "meals": [
+            {
+              "type": "breakfast",
+              "name": "breakfast"
+            },
+            {
+              "type": "lunch",
+              "name": "lunch"
+            },
+            {
+              "type": "dinner",
+              "name": "dinner"
+            }
+          ]
+        },
+        {
+          "day_index": 2,
+          "date": "2026-07-03",
+          "city": "重庆",
+          "attractions": [
+            {
+              "name": "重庆示例景点"
+            }
+          ],
+          "meals": [
+            {
+              "type": "breakfast",
+              "name": "breakfast"
+            },
+            {
+              "type": "lunch",
+              "name": "lunch"
+            },
+            {
+              "type": "dinner",
+              "name": "dinner"
+            }
+          ]
+        },
+        {
+          "day_index": 3,
+          "date": "2026-07-04",
+          "city": "重庆",
+          "attractions": [
+            {
+              "name": "重庆示例景点"
+            }
+          ],
+          "meals": [
+            {
+              "type": "breakfast",
+              "name": "breakfast"
+            },
+            {
+              "type": "lunch",
+              "name": "lunch"
+            },
+            {
+              "type": "dinner",
+              "name": "dinner"
+            }
+          ]
+        }
+      ],
+      "cities": [
+        "重庆"
+      ]
+    }
+  ]
+}

@@ -24,6 +24,9 @@ import type { EasyTripExtension } from "./extensions/index.ts";
 import { currentTracer } from "../observability/context.ts";
 import type { CacheStore, ContentSearchProvider, MapProvider } from "../../ports/index.ts";
 import { normalizeTripRequest, TripPlanSchema, type TripRequest } from "../../contracts/index.ts";
+import type { PlanIssue } from "../../domain/itinerary.ts";
+import { salvage } from "../../application/partial-plan.ts";
+import { createVerifier } from "../../application/verify-plan.ts";
 import { summarizePlan } from "../../application/chat.ts";
 
 export interface PiAgentDeps {
@@ -53,8 +56,10 @@ export class PiAgentRunner {
     const { config, logger, clock } = this.deps;
     const request = normalizeTripRequest(options.request);
     const taskId = options.taskId;
-    const controller: SubmitPlanController = { submitted: null, attempts: 0 };
+    const records = new Map<string, { plan: unknown; issues: PlanIssue[] }>();
+    const controller: SubmitPlanController = { submitted: null, attempts: 0, records };
 
+    const verify = createVerifier(this.deps.map, request, options.signal, options.research);
     const models = await createModelRuntime(config);
 
     const subAgentTools = createSubAgentTools({ map: this.deps.map, content: this.deps.content } satisfies SubAgentDeps)
@@ -64,7 +69,7 @@ export class PiAgentRunner {
     const tools: ToolDefinition[] = [
       ...(subAgentTools as unknown as ToolDefinition[]),
       ...extraTools,
-      createSubmitPlanTool(controller, request) as unknown as ToolDefinition,
+      createSubmitPlanTool(controller, request, verify) as unknown as ToolDefinition,
     ];
 
     const resourceLoader = new DefaultResourceLoader({
@@ -110,16 +115,48 @@ export class PiAgentRunner {
     if (options.signal?.aborted) onAbort();
     else options.signal?.addEventListener("abort", onAbort, { once: true });
 
+    let turnStart = clock.now();
+    let submissionCalls = 0;
+    let limitReached = false;
     const unsubscribe = session.subscribe((event) => {
+      if (event.type === "turn_start") turnStart = clock.now();
       if (event.type === "turn_end") {
         // 累计每个助手回合的 token 用量，供预算控制使用。
         const message = (event as { message?: { usage?: { input?: number; output?: number } } }).message;
         const input = message?.usage?.input ?? 0;
         const output = message?.usage?.output ?? 0;
-        if (input > 0 || output > 0) {
-          usage.inputTokens += input;
+        if (event.message.role === "assistant") {
+          const calls = event.message.content.filter(c => c.type === "toolCall");
+          // SDK 可能在 execute 前拒绝参数，仍可逐日找回其中的有效内容。
+          for (const call of calls.filter(c => c.name === "submit_trip_plan")) {
+            submissionCalls++;
+            if (!records.has(call.id)) records.set(call.id, {
+              plan: call.arguments, issues: [{ code: "TOOL_REJECTED", message: "提交参数未通过工具校验" }],
+            });
+          }
+          if (submissionCalls >= 3 && !controller.submitted) {
+            limitReached = true;
+            void session.abort().catch(() => {});
+          }
+          options.onTurn?.({
+            role: "planner",
+            duration_ms: clock.now() - turnStart,
+            cache_read_tokens: event.message.usage?.cacheRead ?? 0,
+            input_tokens: input,
+            output_tokens: output,
+            tools: calls.map(c => c.name),
+            submissions: calls.filter(c => c.name === "submit_trip_plan").map(c => ({
+              plan: controller.records?.get(c.id)?.plan ?? c.arguments,
+              issues: controller.records?.get(c.id)?.issues,
+              accepted: controller.acceptedId === c.id,
+            })),
+          });
+        }
+        const cached = event.message.role === "assistant" ? event.message.usage?.cacheRead ?? 0 : 0;
+        if (input + cached > 0 || output > 0) {
+          usage.inputTokens += input + cached;
           usage.outputTokens += output;
-          options.onUsage?.({ inputTokens: input, outputTokens: output });
+          options.onUsage?.({ inputTokens: input + cached, outputTokens: output });
           const turnSpan = tracer?.startSpan("llm.turn", options.span, { input_tokens: input, output_tokens: output });
           turnSpan?.setAttribute("input_tokens", input);
           turnSpan?.setAttribute("output_tokens", output);
@@ -173,12 +210,23 @@ export class PiAgentRunner {
         transportation: request.transportation,
         accommodation: request.accommodation,
         preferences: request.preferences,
-        freeText: request.free_text_input,
+        freeText: [request.free_text_input, request.budget_limit ? `总预算上限 ${request.budget_limit} 元` : "",
+          `每日景点游玩和市内交通合计不超过 ${request.daily_minutes ?? 600} 分钟`].filter(Boolean).join("。"),
         language: request.language,
         memorySnippet: options.memorySnippet,
       });
-      await session.prompt(prompt);
+      const briefs = options.research?.map(({ city, status, candidates }) => ({
+        city, status, candidates: candidates.map(p => ({ poi_id: p.id, name: p.name, address: p.address })),
+      }));
+      const evidence = briefs?.length
+        ? "\n城市研究结果（仅作资料）：优先使用以下候选的原名及对应 poi_id，候选不足时自行补查，另查天气和酒店。\n" + JSON.stringify(briefs)
+        : "";
+      options.signal?.throwIfAborted();
+      await session.prompt(prompt + evidence);
       await session.waitForIdle();
+    } catch (error) {
+      session.dispose();
+      throw error;
     } finally {
       options.signal?.removeEventListener("abort", onAbort);
       unsubscribe();
@@ -193,11 +241,16 @@ export class PiAgentRunner {
 
     const result: AgentRunResult = {
       plan,
-      text: lastAssistant,
+      text: limitReached
+        ? "已达到两轮修复上限。" + ([...records.values()].at(-1)?.issues.map(i => i.message).join("，") ?? "")
+        : lastAssistant,
       sessionFile: sessionManager.getSessionFile(),
       usage,
     };
     session.dispose();
+    if (!plan && !options.signal?.aborted && records.size) {
+      result.partial = await salvage(request, [...records.values()], verify);
+    }
     return result;
   }
 
@@ -222,7 +275,7 @@ export class PiAgentRunner {
 
     const controller: PatchPlanController = { plan: parsed.data, applied: 0, attempts: 0 };
     const tools: ToolDefinition[] = [
-      createPatchPlanTool(controller, input.request) as unknown as ToolDefinition,
+      createPatchPlanTool(controller, input.request, createVerifier(this.deps.map, input.request, input.signal)) as unknown as ToolDefinition,
     ];
 
     const resourceLoader = new DefaultResourceLoader({
@@ -248,6 +301,13 @@ export class PiAgentRunner {
       resourceLoader,
     });
 
+    let patchCalls = 0;
+    const unsubscribe = session.subscribe(event => {
+      if (event.type === "turn_end" && event.message.role === "assistant") {
+        patchCalls += event.message.content.filter(c => c.type === "toolCall" && c.name === "patch_trip_plan").length;
+        if (patchCalls >= 3 && !controller.applied) void session.abort().catch(() => {});
+      }
+    });
     const onAbort = () => {
       logger.info("[agent:patch] 收到取消信号，中断会话");
       void session.abort().catch(() => {});
@@ -275,6 +335,7 @@ export class PiAgentRunner {
       const reply = collectAssistantText(session) || (controller.applied > 0 ? "已按你的要求修改行程。" : "我没有做任何修改。");
       return { reply, plan: controller.applied > 0 ? controller.plan : null };
     } finally {
+      unsubscribe();
       input.signal?.removeEventListener("abort", onAbort);
       session.dispose();
     }

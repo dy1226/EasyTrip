@@ -10,6 +10,7 @@ export const LocationSchema = z.object({
 });
 
 export const AttractionSchema = z.object({
+  poi_id: z.string().optional(),
   name: z.string().min(1),
   name_zh: z.string().optional().default(""),
   address: z.string().optional().default(""),
@@ -41,6 +42,19 @@ export const MealSchema = z.object({
 });
 
 export const DayPlanSchema = z.object({
+  verification: z.object({
+    source: z.literal("amap"),
+    pois: z.array(z.object({
+      status: z.enum(["verified", "unknown", "conflict"]),
+      id: z.string().optional(), name: z.string().optional(), city: z.string().optional(),
+      reason: z.string().optional(),
+    })),
+    routes: z.array(z.object({
+      mode: z.enum(["walking", "driving", "transit"]),
+      minutes: z.number().nullable(), reason: z.string().optional(),
+    })),
+    known_minutes: z.number(), limit_minutes: z.number(),
+  }).optional(),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   day_index: z.number().int().min(0),
   city: z.string().min(1),
@@ -75,6 +89,7 @@ export const BudgetSchema = z.object({
 });
 
 export const TripPlanSchema = z.object({
+  budget_warnings: z.array(z.string()).optional(),
   city: z.string().min(1),
   cities: z.array(z.string()).default([]),
   start_date: z.string(),

@@ -3,6 +3,8 @@
 
 # EasyTrip - AI 旅行智能体
 
+[自适应路由实测](server/eval/route-live-results.md) · [Agent 架构与复盘](server/eval/phase4-interview.md) · [三组对照评测](server/eval/phase4-results.md) · [离线演示（保存后打开）](server/eval/phase4-demo.html) · [评测复现](server/eval/README.md)
+
 **以 pi agent SDK 为底座的高德原生旅行规划平台**
 
 > \[!IMPORTANT\]  
@@ -21,7 +23,8 @@ v4 起后端从 Python/FastAPI 重写为 **TypeScript + pi agent SDK**，并做�
 ## 核心亮点
 
 *   **原生工具调用**：`submit_trip_plan` 工具用 JSON Schema 约束输出，参数不合法时由框架把错误回传给模型重试；不再需要正则抠 JSON 与多层 JSON 修复流水线。
-*   **并行子 agent**：`attraction_agent` / `weather_agent` / `hotel_agent` 作为工具由主 agent 一次发起，pi 默认并行执行，墙钟时间约为最慢子任务而非三者之和。
+*   **自适应 Agent 路由**。默认单城和两天以内的行程直接规划。多城三天起且每城研究配额至少 3,000 Token 时启用并行研究。活动流显示决策理由，两条路径复用同一套真实性核验和修复逻辑。[回放评测](server/eval/route-results.md)
+*   **多 Agent 协作**。Supervisor 按城市调度独立研究会话，每座城市从高德结果中选择候选 ID。规划会话汇总候选并调用天气、酒店等工具。对失败日期支持部分交付和单日重试。[架构、接口与验证记录](server/eval/phase3-results.md)
 *   **可续跑的会话**：pi 的 `SessionManager` 把会话写入 `data/sessions/*.jsonl`，任务中断后可以恢复上下文。
 *   **任务事件溯源**：任务状态 `queued → running(collecting|planning|validating) → completed|failed|cancelled`，每次转移追加到 `data/tasks/{taskId}.events.jsonl`，快照由事件重放得出；WebSocket 采用"快照先行 + 增量订阅"。
 *   **端口与适配器**：`domain` 不依赖 pi / 高德 / Fastify；`application` 只依赖 `ports`；外部能力（LLM、地图、存储）都是可替换、可 mock 的适配器。
@@ -125,16 +128,17 @@ cd frontend && npm run test:e2e   # Playwright 端到端流程（首次需 npx p
 
 ### 评测（eval）
 
-单元测试证明"代码正确"，评测回答另一个问题："**模型生成的计划有多好**"。
+在 Node.js 22.19+ 环境下，从仓库根目录执行以下命令。
 
 ```bash
-cd server && npm run eval             # 评测 eval/recorded 下已录制的模型输出（无需 Key）
-cd server && EVAL_LIVE=1 npm run eval # 现场调用真实模型（需要配置 LLM Key）
+cd server
+npm run eval -- --fixture   # 固定合成轨迹，无需外部服务
+npm run eval:check          # 对照已审核的 eval/baseline.json
 ```
 
-对 `eval/cases/*.json` 里的 golden 请求，跑与生产相同的三道校验（结构 / 内容 / 城市分配），统计首次通过率、平均耗时、平均 token 与最常见的错误，结果写入 `server/eval/report.md`。改动提示词或换模型后重跑即可对比前后差异。
+CI 回放 11 条合成轨迹，覆盖一次通过、错误后重提、持续失败和无提交。预期失败的用例用于验证错误能否被识别。合成结果只用于回归检查。查看 [评测说明](server/eval/README.md) 了解指标、真实模型录制和回放。
 
-当前基线（`deepseek-flash`，8 条用例）：首次通过率 100%，平均耗时约 21 s，平均 token 约 8.9k。
+[历史真实模型报告](server/eval/report.md) 在旧校验规则下最终通过 8/8，未记录首次尝试，无法推算首次通过率。
 
 ## 配置项
 
@@ -146,6 +150,7 @@ cd server && EVAL_LIVE=1 npm run eval # 现场调用真实模型（需要配置 
 *   `PLANNER_MODEL_ID` / `COLLECTOR_MODEL_ID`：可选，按角色分模型
 *   `AMAP_QPS`：高德请求速率上限（默认 3）
 *   `ENABLE_USER_MEMORY`：是否启用偏好记忆
+*   `TRIP_AGENT_MODE` 默认为 `auto`。设为 `single` 或 `multi` 可强制指定固定模式。旧开关 `TRIP_SINGLE_AGENT=1` 优先。更改后需重启后端。
 *   `TASK_TOKEN_BUDGET`：单任务 token 预算
 
 ## 许可证

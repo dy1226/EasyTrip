@@ -4,7 +4,7 @@
  * 用法：npm run eval && npm run eval:check
  * 更新基线：npm run eval && npm run eval:baseline
  *
- * 没有录制数据时（recorded 模式下 scored=0）安全跳过，不阻塞 CI。
+ * 没有样本或基线时拒绝放行。
  */
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -28,13 +28,15 @@ if (!existsSync(reportPath)) {
 
 const report = readJson<EvalReport>(reportPath);
 
-// 没有录制输出（或全部跳过）时没有可比较的东西：安全跳过。
-if (report.scored === 0) {
-  console.log("[eval:check] 没有已评分的用例（eval/recorded 为空），跳过回归检查。");
-  process.exit(0);
+if (!report.scored || report.scored !== report.cases.length || report.mode !== "fixture") {
+  console.error("[eval:check] 合成回放样本为空或报告不完整");
+  process.exit(1);
 }
-
-if (update || !existsSync(baselinePath)) {
+if (!update && !existsSync(baselinePath)) {
+  console.error("[eval:check] 缺少已审核的基线");
+  process.exit(1);
+}
+if (update) {
   writeFileSync(baselinePath, `${JSON.stringify(toBaseline(report), null, 2)}\n`, "utf8");
   console.log(`[eval:check] 已写入基线 ${baselinePath}（通过率 ${report.pass_rate}%）`);
   process.exit(0);

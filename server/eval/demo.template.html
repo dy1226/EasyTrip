@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TripStar · 行程核验实验室</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f5ef;color:#173c35;font:15px/1.65 system-ui,"Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(1120px,92%);margin:30px auto}header,.line{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+header{border-bottom:1px solid #bccac1;padding-bottom:15px}b{font-size:18px}small,label{color:#536a64}
+h1{font-size:clamp(27px,4vw,46px);letter-spacing:-.04em;line-height:1.25;margin:32px 0 10px}p{margin:6px 0 16px}
+.flow,.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.flow{background:#103d36;color:white;padding:24px;border-radius:18px;gap:24px;margin:24px 0 32px}
+.flow div{border-left:2px solid #bbda8b;padding-left:16px}.flow small{color:#d0e3da;display:block;margin-top:5px}
+h2{font-size:21px;margin:0}select{border:1px solid #abbbb4;background:#fff;border-radius:8px;font:inherit;padding:7px;color:inherit;max-width:100%}
+article{padding:20px;background:white;border-radius:16px;border:1px solid #dde3de}article:last-child{border:2px solid #23816e;padding:19px}
+strong{font-size:34px;display:block;line-height:1.4}progress{display:block;width:100%;height:10px;accent-color:#247b66;margin:6px 0 14px}
+dl{margin:14px 0;display:grid;grid-template-columns:auto auto;gap:6px}dd{text-align:right;margin:0;font-weight:600}
+section{margin:16px 0 28px}.warn{color:#97430d}.ok{color:#007258}ol{padding-left:22px;font-size:14px;overflow-wrap:anywhere}footer{border-top:1px solid #bccac1;padding:14px 0;color:#536a64}
+@media(max-width:750px){.flow,.grid{grid-template-columns:1fr}.flow{gap:16px}main{margin:16px auto}select{font-size:14px}}
+</style>
+<main>
+<header><b>✳ TripStar　/　行程核验实验室</b><small id="meta"></small></header>
+<h1>一份行程，有多少证据支撑？</h1>
+<p id="total"></p>
+<div class="flow">
+<div><b>01　按城市并行研究</b><small>Supervisor 分配城市，每次最多 3 个研究会话。候选来自地图，研究超时可由规划器补查。</small></div>
+<div><b>02　统一排程与核验</b><small>Planner 提交行程。后端核对日期、城市、景点和路段，按明细重算预算，未知证据保留待确认。</small></div>
+<div><b>03　修复与交付</b><small>首次提交后最多再修复两次。仍有局部错误时保留有效日期，用户可重试失败的一天。</small></div>
+</div>
+<div class="line"><h2>三组对照</h2><label>对比指标　<select id="metric"><option value="complete">全证据通过</option><option value="rawPass">模型首稿通过</option><option value="passed">最终通过</option><option value="constraints">排除预算明细差异</option></select></label></div>
+<section class="grid" id="scores"></section>
+<p id="note"></p>
+<div class="line"><h2>逐次提交回放</h2><div><select aria-label="请求" id="case"></select> <select aria-label="轮次" id="round"></select></div></div>
+<section class="grid" id="runs" aria-live="polite"></section>
+<footer>离线快照 · 只展示已录制结果，不调用模型。高德候选集固定，路段按需采集后复用。证据仅涵盖景点匹配和日内相邻路段耗时，不保证营业、票价、天气或城际交通。重复运行共用请求，P95 受缓存及模型波动影响。</footer>
+</main>
+<script>
+const data=/*RESULT*/;
+const $=id=>document.getElementById(id), labels={original:"原版",single:"单 Agent + 核验",multi:"多 Agent + 核验"};
+const sec=n=>(n/1000).toFixed(1)+" 秒",num=n=>Math.round(n).toLocaleString("zh-CN");
+const desc={complete:"最终通过，且所有景点匹配、所有日内相邻路段有耗时。未知证据允许交付，但不计入此项。",rawPass:"从原始会话读取首次提交参数，在预算重算及模型重试前判分。",passed:"按实际交付结果复核。新版自动重算预算，原版保留原值。",constraints:"只豁免总价与明细重算差异或总价缺失，仍需通过其他规则。"};
+function stats(pairs){return "<dl>"+pairs.map(([k,v])=>"<dt>"+k+"</dt><dd>"+v+"</dd>").join("")+"</dl>"}
+$("meta").textContent=data.dates.join(" · ")+"　/　"+data.model;
+$("total").textContent=data.requests+" 种请求 × "+data.rounds+" 轮 × 3 组，共 "+data.rows.length+" 次运行。下图展示多 Agent 处理流程。";
+function render(){
+  const key=$("metric").value;
+  $("note").textContent=desc[key];
+  $("scores").innerHTML=data.summary.map(s=>'<article><b>'+labels[s.variant]+'</b><strong>'+ (100*s[key]/s.count).toFixed(1)+'% <small style="font-size:14px">'+s[key]+' / '+s.count+'</small></strong><progress aria-label="通过率" value="'+s[key]+'" max="'+s.count+'"></progress>'+
+  stats([["已核实景点",s.verified+"/"+s.pois],["已知路段",s.timed+"/"+s.routes],["P95",sec(s.p95Ms)],["平均 Token",num(s.avgTokens)],["单次模型费估算","¥"+(s.cost/s.count).toFixed(4)]])+'</article>').join("");
+}
+const reasons={CITY:"城市分配错误",BUDGET_DETAIL:"预算明细不符",SCHEMA:"结构不合法",END_DATE:"结束日期错误",DAY_COUNT:"天数不符"};
+function reason(arr){return arr.map(e=>reasons[e]||e).join("、")||"通过"}
+function replay(){
+  $("runs").innerHTML=data.rows.filter(x=>x.id===$("case").value&&x.round===Number($("round").value)).map(x=>
+    '<article><div class="line"><b>'+labels[x.variant]+'</b><span class="'+(x.complete?"ok":"warn")+'">'+(x.complete?"证据齐全":x.passed?"有待确认项":x.partial?"部分交付":"未通过")+'</span></div>'+
+    '<ol><li>首稿 · '+reason(x.rawErrors)+'</li>'+x.attempts.map((a,i)=>'<li>提交 '+(i+1)+' · '+(a.accepted?"工具接收":"工具拒绝")+' · 复核'+reason(a.errors)+'</li>').join("")+'</ol>'+
+    stats([["景点",x.verified+"/"+x.pois],["路段",x.timed+"/"+x.routes],["总耗时",sec(x.ms)],["总 Token",num(x.tokens)],["其中研究 Token",num(x.research)]])+'</article>').join("");
+}
+for(const x of data.rows.filter(x=>x.round===1&&x.variant==="original")) $("case").add(new Option(x.name,x.id));
+for(let i=1;i<=data.rounds;i++) $("round").add(new Option("第 "+i+" 轮",i));
+$("case").value=data.rows.find(r=>r.repaired&&r.rawErrors.includes("CITY"))?.id||data.rows[0].id;
+$("case").onchange=$("round").onchange=replay;$("metric").onchange=render;render();replay();
+</script>
+</html>

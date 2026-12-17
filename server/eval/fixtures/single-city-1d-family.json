@@ -1,0 +1,38 @@
+{
+  "attempts": [
+    {
+      "city": "上海",
+      "start_date": "2026-06-01",
+      "end_date": "2026-06-01",
+      "days": [
+        {
+          "day_index": 0,
+          "date": "2026-06-01",
+          "city": "上海",
+          "attractions": [
+            {
+              "name": "上海示例景点"
+            }
+          ],
+          "meals": [
+            {
+              "type": "breakfast",
+              "name": "breakfast"
+            },
+            {
+              "type": "lunch",
+              "name": "lunch"
+            },
+            {
+              "type": "dinner",
+              "name": "dinner"
+            }
+          ]
+        }
+      ],
+      "cities": [
+        "上海"
+      ]
+    }
+  ]
+}

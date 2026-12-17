@@ -58,7 +58,7 @@ import {
   sendChat,
 } from '@/services/api'
 
-const props = defineProps<{ plan?: TripPlan | null; language?: string }>()
+const props = defineProps<{ planId?: string | null; plan?: TripPlan | null; language?: string }>()
 const emit = defineEmits<{ (e: 'plan-updated', plan: TripPlan): void }>()
 
 const collapsed = ref(false)
@@ -111,6 +111,7 @@ async function send() {
   const result = await sendChat({
     message: text,
     plan: props.plan ?? null,
+    plan_id: patchMode.value ? props.planId || undefined : undefined,
     // 服务端有会话时以服务端历史为准，这里只在无会话时可作兼容回退。
     history: conversationId.value ? undefined : messages.value.slice(-6),
     language: props.language,

@@ -166,6 +166,17 @@ export async function getTaskSnapshot(taskId: string): Promise<TaskSnapshot> {
   }
 }
 
+export async function retryTripDay(taskId: string, day_index: number, version: number) {
+  try {
+    const response = await apiClient.post<{ success: boolean; data: TripPlan; message: string }>(
+      `/api/trip/retry-day/${taskId}`, { user_id: getOrCreateUserId(), day_index, version },
+    )
+    return response.data
+  } catch (err: any) {
+    throw new Error(err.response?.data?.message || '重试失败，请从最近计划重新打开')
+  }
+}
+
 export async function cancelTask(taskId: string): Promise<void> {
   await apiClient.post(`/api/trip/cancel/${taskId}`)
 }
@@ -211,7 +222,7 @@ export function streamTask(taskId: string, handlers: PlanStreamHandlers): () => 
       const frame = JSON.parse(ev.data) as WsFrame
       if (frame.type === 'snapshot') {
         handlers.onSnapshot?.(frame.data)
-        if (frame.data.status === 'completed' && frame.data.result) {
+        if ((frame.data.status === 'completed' || frame.data.status === 'partial') && frame.data.result) {
           handlers.onDone?.(frame.data.result.data, frame.data.result.plan_id)
         } else if (frame.data.status === 'failed') {
           handlers.onError?.(frame.data.error || frame.data.message)
@@ -222,7 +233,7 @@ export function streamTask(taskId: string, handlers: PlanStreamHandlers): () => 
         const event = frame.data
         handlers.onEvent?.(event)
         if (event.activity) handlers.onActivity?.(event)
-        if (event.status === 'completed' && event.result) {
+        if ((event.status === 'completed' || event.status === 'partial') && event.result) {
           handlers.onDone?.(event.result.data, event.result.plan_id)
         } else if (event.status === 'failed' || event.status === 'cancelled') {
           handlers.onError?.(event.error || event.message)
@@ -260,7 +271,7 @@ export async function generateTripPlan(
 /** 页面刷新后重新挂接已提交的任务。 */
 export async function resumeTripPlan(taskId: string, handlers: PlanStreamHandlers): Promise<() => void> {
   const snapshot = await getTaskSnapshot(taskId)
-  if (snapshot.status === 'completed' && snapshot.result) {
+  if ((snapshot.status === 'completed' || snapshot.status === 'partial') && snapshot.result) {
     handlers.onDone?.(snapshot.result.data, snapshot.result.plan_id)
     return () => {}
   }
@@ -281,6 +292,7 @@ export interface ChatResponse {
 }
 
 export async function sendChat(payload: {
+  plan_id?: string
   message: string
   plan?: TripPlan | null
   history?: { role: string; content: string }[]

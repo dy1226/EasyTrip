@@ -1,0 +1,38 @@
+{
+  "attempts": [
+    {
+      "city": "西安",
+      "start_date": "2026-05-20",
+      "end_date": "2026-05-20",
+      "days": [
+        {
+          "day_index": 0,
+          "date": "2026-05-20",
+          "city": "西安",
+          "attractions": [
+            {
+              "name": "西安示例景点"
+            }
+          ],
+          "meals": [
+            {
+              "type": "breakfast",
+              "name": "breakfast"
+            },
+            {
+              "type": "lunch",
+              "name": "lunch"
+            },
+            {
+              "type": "dinner",
+              "name": "dinner"
+            }
+          ]
+        }
+      ],
+      "cities": [
+        "西安"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,136 @@
+{
+  "attempts": [
+    {
+      "city": "北京",
+      "start_date": "2026-10-01",
+      "end_date": "2026-10-05",
+      "days": [
+        {
+          "day_index": 0,
+          "date": "2026-10-01",
+          "city": "北京",
+          "attractions": [
+            {
+              "name": "北京示例景点"
+            }
+          ],
+          "meals": [
+            {
+              "type": "breakfast",
+              "name": "breakfast"
+            },
+            {
+              "type": "lunch",
+              "name": "lunch"
+            },
+            {
+              "type": "dinner",
+              "name": "dinner"
+            }
+          ]
+        },
+        {
+          "day_index": 1,
+          "date": "2026-10-02",
+          "city": "北京",
+          "attractions": [
+            {
+              "name": "北京示例景点"
+            }
+          ],
+          "meals": [
+            {
+              "type": "breakfast",
+              "name": "breakfast"
+            },
+            {
+              "type": "lunch",
+              "name": "lunch"
+            },
+            {
+              "type": "dinner",
+              "name": "dinner"
+            }
+          ]
+        },
+        {
+          "day_index": 2,
+          "date": "2026-10-03",
+          "city": "天津",
+          "attractions": [
+            {
+              "name": "天津示例景点"
+            }
+          ],
+          "meals": [
+            {
+              "type": "breakfast",
+              "name": "breakfast"
+            },
+            {
+              "type": "lunch",
+              "name": "lunch"
+            },
+            {
+              "type": "dinner",
+              "name": "dinner"
+            }
+          ]
+        },
+        {
+          "day_index": 3,
+          "date": "2026-10-04",
+          "city": "天津",
+          "attractions": [
+            {
+              "name": "天津示例景点"
+            }
+          ],
+          "meals": [
+            {
+              "type": "breakfast",
+              "name": "breakfast"
+            },
+            {
+              "type": "lunch",
+              "name": "lunch"
+            },
+            {
+              "type": "dinner",
+              "name": "dinner"
+            }
+          ]
+        },
+        {
+          "day_index": 4,
+          "date": "2026-10-05",
+          "city": "秦皇岛",
+          "attractions": [
+            {
+              "name": "秦皇岛示例景点"
+            }
+          ],
+          "meals": [
+            {
+              "type": "breakfast",
+              "name": "breakfast"
+            },
+            {
+              "type": "lunch",
+              "name": "lunch"
+            },
+            {
+              "type": "dinner",
+              "name": "dinner"
+            }
+          ]
+        }
+      ],
+      "cities": [
+        "北京",
+        "天津",
+        "秦皇岛"
+      ]
+    }
+  ]
+}

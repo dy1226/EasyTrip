@@ -35,7 +35,7 @@ export function withCache<TParams extends object>(
       if (signal?.aborted) {
         return { content: [{ type: "text", text: `已取消，未执行 ${tool.name}` }], details: {}, isError: true };
       }
-      const key = `tool:${tool.name}:${stableStringify(params)}`;
+      const key = `tool:v2:${tool.name}:${stableStringify(params)}`;
       const cached = await options.cache.get<string>(key);
       if (cached !== null) {
         options.logger.debug(`[cache:hit] ${tool.name}`);

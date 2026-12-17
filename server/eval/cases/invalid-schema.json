@@ -1,0 +1,18 @@
+{
+  "fixture_only": true,
+  "name": "字段缺失-自动重提",
+  "request": {
+    "city": "长沙",
+    "cities": [
+      {
+        "city": "长沙",
+        "days": 1
+      }
+    ],
+    "start_date": "2026-11-08",
+    "end_date": "2026-11-08",
+    "travel_days": 1,
+    "transportation": "公交",
+    "accommodation": "民宿"
+  }
+}

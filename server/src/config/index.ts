@@ -41,6 +41,9 @@ const EnvSchema = z.object({
   MEMORY_MAX_RECALL: z.coerce.number().int().positive().default(10),
   MEMORY_MAX_SINGLE_CONTENT: z.coerce.number().int().positive().default(120),
 
+  TRIP_AGENT_MODE: z.enum(["auto", "single", "multi"]).default("auto"),
+  TRIP_SINGLE_AGENT: z.string().optional(),
+
   // 成本
   TASK_TOKEN_BUDGET: z.coerce.number().int().positive().default(400_000),
 
@@ -139,6 +142,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
       maxRecall: parsed.MEMORY_MAX_RECALL,
       maxSingleContent: parsed.MEMORY_MAX_SINGLE_CONTENT,
     },
+    agentMode: parsed.TRIP_SINGLE_AGENT === "1" ? "single" as const : parsed.TRIP_AGENT_MODE,
     cost: {
       taskTokenBudget: parsed.TASK_TOKEN_BUDGET,
     },

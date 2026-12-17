@@ -6,7 +6,19 @@
 import type { Activity, TaskEvent, TaskSnapshot, TaskStatus, TaskStage, TripPlan, Usage } from "../contracts/index.ts";
 
 /** 地图能力：高德适配器（MCP 或 REST）实现。 */
+export interface Poi {
+  id: string;
+  name: string;
+  city: string;
+  district: string;
+  address: string;
+  location: { longitude: number; latitude: number };
+}
+
+export type RouteMode = "walking" | "driving" | "transit";
 export interface MapProvider {
+  findPois?(keywords: string, city: string): Promise<Poi[] | null>;
+  routeMinutes?(from: Poi, to: Poi, mode: RouteMode): Promise<number | null>;
   readonly name: string;
   /** POI 文本搜索，返回原始文本（由 agent 侧提纯）。 */
   searchPoi(keywords: string, city: string): Promise<string>;
@@ -25,6 +37,7 @@ export interface ContentSearchProvider {
 /** 单次 Agent 运行的结果。 */
 export interface AgentRunResult {
   plan: TripPlan | null;
+  partial?: import("../application/partial-plan.ts").PartialPlan;
   text: string;
   /** 会话文件（JSONL），用于断线恢复。 */
   sessionFile?: string;
@@ -35,9 +48,21 @@ export interface AgentRunnerOptions {
   request: unknown;
   taskId: string;
   memorySnippet?: string;
+  research?: import("../application/supervisor.ts").CityResearch[];
   onEvent?: (event: TaskEvent) => void;
   onActivity?: (activity: Activity) => void;
   /** 累计 token 用量回调（每次模型响应后触发）。 */
+  /** 每个模型回合只计一次费用，即使包含多次工具调用。 */
+  onTurn?: (turn: {
+    role?: "research" | "planner";
+    city?: string;
+    duration_ms: number;
+    cache_read_tokens?: number;
+    input_tokens: number;
+    output_tokens: number;
+    tools: string[];
+    submissions: { plan: unknown; accepted: boolean; issues?: import("../domain/itinerary.ts").PlanIssue[] }[];
+  }) => void;
   onUsage?: (usage: { inputTokens: number; outputTokens: number }) => void;
   signal?: AbortSignal;
   /** 父 span：LLM 回合与工具调用会挂在它下面。 */

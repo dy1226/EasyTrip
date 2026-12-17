@@ -1,0 +1,86 @@
+{
+  "attempts": [
+    {
+      "city": "广州",
+      "start_date": "2026-08-15",
+      "end_date": "2026-08-17",
+      "days": [
+        {
+          "day_index": 0,
+          "date": "2026-08-15",
+          "city": "广州",
+          "attractions": [
+            {
+              "name": "广州示例景点"
+            }
+          ],
+          "meals": [
+            {
+              "type": "breakfast",
+              "name": "breakfast"
+            },
+            {
+              "type": "lunch",
+              "name": "lunch"
+            },
+            {
+              "type": "dinner",
+              "name": "dinner"
+            }
+          ]
+        },
+        {
+          "day_index": 1,
+          "date": "2026-08-16",
+          "city": "广州",
+          "attractions": [
+            {
+              "name": "广州示例景点"
+            }
+          ],
+          "meals": [
+            {
+              "type": "breakfast",
+              "name": "breakfast"
+            },
+            {
+              "type": "lunch",
+              "name": "lunch"
+            },
+            {
+              "type": "dinner",
+              "name": "dinner"
+            }
+          ]
+        },
+        {
+          "day_index": 2,
+          "date": "2026-08-17",
+          "city": "广州",
+          "attractions": [
+            {
+              "name": "广州示例景点"
+            }
+          ],
+          "meals": [
+            {
+              "type": "breakfast",
+              "name": "breakfast"
+            },
+            {
+              "type": "lunch",
+              "name": "lunch"
+            },
+            {
+              "type": "dinner",
+              "name": "dinner"
+            }
+          ]
+        }
+      ],
+      "cities": [
+        "广州"
+      ]
+    }
+  ]
+}

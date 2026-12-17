@@ -67,6 +67,16 @@ async function execute(controller: PatchPlanController, params: unknown) {
 }
 
 describe("patch_trip_plan", () => {
+  it("拒绝跨城市替换且保留原计划", async () => {
+    const original = plan();
+    const controller = { plan: original, applied: 0, attempts: 0 };
+    const result = await execute(controller, {
+      op: "replace_day", day_index: 1, day: { ...original.days[1], city: "上海" },
+    });
+    expect(result.isError).toBe(true);
+    expect(controller.plan).toBe(original);
+    expect(controller.plan.days[1]?.city).toBe("杭州");
+  });
   it("合法补丁被应用并更新 controller", async () => {
     const controller: PatchPlanController = { plan: plan(), applied: 0, attempts: 0 };
     const result = await execute(controller, { op: "add_attraction", day_index: 1, attraction: attraction("博物馆") });

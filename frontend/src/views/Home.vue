@@ -47,6 +47,15 @@
           </div>
         </div>
 
+        <div class="limits">
+          <label class="field">总预算上限（元）
+            <input v-model.number="form.budget" class="input" type="number" min="1" placeholder="不限" />
+          </label>
+          <label class="field">每日游玩及交通（小时）
+            <input v-model.number="form.hours" class="input" type="number" min="1" max="24" step="0.5" required />
+          </label>
+        </div>
+
         <div class="field">
           <label>旅行偏好</label>
           <div class="prefs">
@@ -87,7 +96,7 @@
           <h3>最近计划</h3>
           <ul v-if="history.length">
             <li v-for="item in history" :key="item.plan_id" @click="openHistory(item.plan_id)">
-              <strong>{{ item.cities.join(' · ') || item.city }}</strong>
+              <strong><span v-if="item.partial" class="chip">待修复</span>{{ item.cities.join(' · ') || item.city }}</strong>
               <span class="muted small">{{ item.start_date }} → {{ item.end_date }} · {{ item.travel_days }} 天</span>
             </li>
           </ul>
@@ -104,11 +113,12 @@
           <h2>你的行程</h2>
           <button class="btn btn-sm" @click="reset">重新规划</button>
         </div>
-        <Itinerary :plan="state.plan" />
+        <p v-if="retryError" class="error" role="alert">{{ retryError }}</p>
+        <Itinerary :key="state.planId" :plan="state.plan" :retrying="retrying" @retry="retryDay" />
       </section>
     </Transition>
 
-    <ChatDock v-if="state.plan" :plan="state.plan" language="zh" @plan-updated="onPlanUpdated" />
+    <ChatDock v-if="state.plan && !state.plan.recovery" :plan-id="state.planId" :plan="state.plan" language="zh" @plan-updated="onPlanUpdated" />
   </div>
 </template>
 
@@ -119,7 +129,7 @@ import Itinerary from '@/components/Itinerary.vue'
 import ChatDock from '@/components/ChatDock.vue'
 import MemoryCenter from '@/components/MemoryCenter.vue'
 import { usePlanner } from '@/composables/usePlanner'
-import { generateTripPlan, getHistoryPlan, getTripHistory } from '@/services/api'
+import { generateTripPlan, getHistoryPlan, getTripHistory, retryTripDay } from '@/services/api'
 import type { CityStay, TripHistoryItem } from '@/types'
 
 const { state, reset, applyEvent, applySnapshot, setPlan } = usePlanner()
@@ -137,13 +147,15 @@ const today = formatLocalDate(new Date())
 const form = reactive({
   cities: [{ city: '杭州', days: 3 }] as CityStay[],
   start_date: today,
+  budget: '' as number | '',
+  hours: 10,
   transportation: '高铁',
   accommodation: '经济型酒店',
   preferences: [] as string[],
   free_text_input: '',
 })
 
-const transportations = ['高铁', '飞机', '自驾', '大巴']
+const transportations = ['高铁', '飞机', '自驾', '大巴', '步行', '公交', '地铁']
 const accommodations = ['经济型酒店', '舒适型酒店', '高档酒店', '民宿']
 const preferenceOptions = ['自然风光', '人文历史', '美食', '博物馆', '亲子', '购物', '摄影', '夜生活']
 
@@ -175,8 +187,13 @@ function togglePreference(pref: string) {
 
 async function submit() {
   error.value = ''
+  retryError.value = ''
   if (!form.start_date) {
     error.value = '请选择出发日期'
+    return
+  }
+  if (!(form.hours >= 1 && form.hours <= 24) || (form.budget !== '' && form.budget <= 0)) {
+    error.value = '每日时长需在 1 到 24 小时之间，预算需大于零或留空'
     return
   }
   closeStream?.()
@@ -192,6 +209,8 @@ async function submit() {
         start_date: form.start_date,
         end_date: endDate.value,
         travel_days: totalDays.value,
+        budget_limit: form.budget === '' ? undefined : form.budget,
+        daily_minutes: Math.round(form.hours * 60),
         transportation: form.transportation,
         accommodation: form.accommodation,
         preferences: form.preferences,
@@ -225,7 +244,28 @@ async function refreshHistory() {
   history.value = await getTripHistory()
 }
 
+const retrying = ref<number | null>(null)
+const retryError = ref('')
+async function retryDay(index: number) {
+  const id = state.planId
+  const version = state.plan?.recovery?.version
+  if (!id || !version || retrying.value !== null) return
+  retrying.value = index
+  retryError.value = ''
+  try {
+    const result = await retryTripDay(id, index, version)
+    if (state.planId === id && state.plan?.recovery?.version === version) setPlan(result.data, id)
+    await refreshHistory()
+  } catch (err) {
+    if (state.planId === id) retryError.value = (err as Error).message
+  } finally {
+    retrying.value = null
+  }
+}
+
 async function openHistory(planId: string) {
+  retryError.value = ''
+  closeStream?.()
   const plan = await getHistoryPlan(planId)
   if (plan) setPlan(plan, planId)
 }
@@ -243,6 +283,7 @@ onMounted(refreshHistory)
 .hero h1 { font-size: clamp(30px, 4.4vw, 50px); line-height: 1.12; margin: 14px 0 12px; }
 .lead { font-size: 16px; max-width: 560px; }
 .grid { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 20px; align-items: start; }
+.limits { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
 .form { display: flex; flex-direction: column; gap: 18px; }
 .form-head { display: flex; align-items: baseline; justify-content: space-between; }
 .form-head h2 { font-size: 20px; }

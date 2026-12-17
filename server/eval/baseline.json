@@ -1,0 +1,33 @@
+{
+  "mode": "fixture",
+  "pass_rate": 81.82,
+  "scored": 11,
+  "outcomes": {
+    "日期偏移-重试仍失败": "failed | SCHEMA+SCHEMA+SCHEMA+SCHEMA -> DATE_RANGE | DATE_RANGE",
+    "无提交-工具中断": "failed | NO_SUBMISSION",
+    "字段缺失-自动重提": "repaired | SCHEMA+SCHEMA+SCHEMA+SCHEMA -> OK",
+    "双城两日-短途": "repaired | CITY_LIST+CITY -> OK",
+    "双城三日-自然风光": "first_pass | OK",
+    "单城一日-亲子": "first_pass | OK",
+    "单城一日-博物馆": "first_pass | OK",
+    "单城两日-美食": "first_pass | OK",
+    "单城三日-雨天备选": "first_pass | OK",
+    "单城四日-预算紧": "repaired | DAY_COUNT+DATE_RANGE -> OK",
+    "三城五日-混合": "first_pass | OK"
+  },
+  "passed_cases": [
+    "字段缺失-自动重提",
+    "双城两日-短途",
+    "双城三日-自然风光",
+    "单城一日-亲子",
+    "单城一日-博物馆",
+    "单城两日-美食",
+    "单城三日-雨天备选",
+    "单城四日-预算紧",
+    "三城五日-混合"
+  ],
+  "error_counts": {
+    "DATE_RANGE": 1,
+    "NO_SUBMISSION": 1
+  }
+}

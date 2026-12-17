@@ -10,7 +10,7 @@ const MAX_FEED = 80
 
 export const plannerState = reactive({
   taskId: '' as string,
-  status: 'idle' as 'idle' | 'running' | 'completed' | 'failed' | 'cancelled',
+  status: 'idle' as 'idle' | 'running' | 'partial' | 'completed' | 'failed' | 'cancelled',
   stage: 'submitted' as string,
   progress: 0,
   message: '',
@@ -62,7 +62,7 @@ export function usePlanner() {
       plannerState.startedAt = Date.now()
     }
     if (event.activity) mergeActivity(event.activity)
-    if (event.status === 'completed' && event.result) {
+    if ((event.status === 'completed' || event.status === 'partial') && event.result) {
       plannerState.plan = event.result.data
       plannerState.planId = event.result.plan_id
       plannerState.finishedAt = Date.now()
@@ -92,7 +92,8 @@ export function usePlanner() {
   function setPlan(plan: TripPlan, planId: string): void {
     plannerState.plan = plan
     plannerState.planId = planId
-    plannerState.status = 'completed'
+    plannerState.status = plan.recovery ? 'partial' : 'completed'
+    plannerState.message = plan.recovery ? `还有 ${plan.recovery.failed.length} 天待修复` : '旅行计划生成完成'
     plannerState.progress = 100
     plannerState.finishedAt = Date.now()
   }

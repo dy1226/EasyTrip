@@ -1,3 +1,4 @@
+import { TripPlanSchema } from "../contracts/index.ts";
 import type { CityStay, PlanPatch, TripPlan, TripRequest } from "../contracts/index.ts";
 
 /**
@@ -36,8 +37,12 @@ export function allocateCities(cities: CityStay[], totalDays: number): string[] 
 /** 请求自身的跨字段一致性：天数、日期区间、城市停留总和。 */
 export function validateTripRequest(request: TripRequest): string[] {
   const errors: string[] = [];
-  const start = parseDate(request.start_date);
-  const end = parseDate(request.end_date);
+  const start = new Date(request.start_date + "T00:00:00Z");
+  const end = new Date(request.end_date + "T00:00:00Z");
+  if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) ||
+      formatDate(start) !== request.start_date || formatDate(end) !== request.end_date) {
+    return ["日期不是有效的日历日期"];
+  }
   const spanDays = Math.round((end.getTime() - start.getTime()) / DAY_MS) + 1;
 
   if (end < start) errors.push("结束日期早于开始日期");
@@ -51,64 +56,96 @@ export function validateTripRequest(request: TripRequest): string[] {
   return errors;
 }
 
-/**
- * 计划校验：这是旧版 `_parse_response` 之后缺失的一层（旧版只保证 JSON 能解析成对象，
- * 不保证内容自洽）。返回错误文案列表，供 `submit_trip_plan` 原样回传给模型重试。
- */
-export function validateItinerary(plan: TripPlan): string[] {
-  const errors: string[] = [];
+export interface PlanIssue {
+  code: string;
+  message: string;
+  day_index?: number;
+  path?: string;
+}
 
+export function planIssues(plan: TripPlan, request?: TripRequest): PlanIssue[] {
+  const issues: PlanIssue[] = [];
+  function add(code: string, message: string, day_index?: number) {
+    issues.push({ code, message, day_index });
+  }
   plan.days.forEach((day, index) => {
-    if (day.day_index !== index) errors.push(`第 ${index + 1} 天的 day_index 应为 ${index}，实际为 ${day.day_index}`);
-    if (index > 0) {
-      const prev = parseDate(plan.days[index - 1]!.date);
-      const current = parseDate(day.date);
+    if (day.day_index !== index) add("DAY_INDEX", `第 ${index + 1} 天的 day_index 应为 ${index}，实际为 ${day.day_index}`, index);
+    const timestamp = Date.parse(day.date + "T00:00:00Z");
+    if (!Number.isFinite(timestamp) || formatDate(new Date(timestamp)) !== day.date) {
+      add("INVALID_DATE", `第 ${index + 1} 天日期非法`, index);
+    } else if (index > 0) {
+      const prev = new Date(plan.days[index - 1]!.date + "T00:00:00Z");
+      const current = new Date(timestamp);
       if (current.getTime() - prev.getTime() !== DAY_MS) {
-        errors.push(`第 ${index + 1} 天的日期 ${day.date} 与上一天 ${plan.days[index - 1]!.date} 不连续`);
+        add("DATE_GAP", `第 ${index + 1} 天的日期 ${day.date} 与上一天 ${plan.days[index - 1]!.date} 不连续`, index);
       }
     }
-    if (day.attractions.length === 0) errors.push(`第 ${index + 1} 天没有任何景点`);
-    if (!day.meals.some((meal) => meal.type === "breakfast")) errors.push(`第 ${index + 1} 天缺少早餐`);
-    if (!day.meals.some((meal) => meal.type === "lunch")) errors.push(`第 ${index + 1} 天缺少午餐`);
-    if (!day.meals.some((meal) => meal.type === "dinner")) errors.push(`第 ${index + 1} 天缺少晚餐`);
+    if (day.attractions.length === 0) add("NO_ATTRACTION", `第 ${index + 1} 天没有任何景点`, index);
+    if (!day.meals.some((meal) => meal.type === "breakfast")) add("NO_BREAKFAST", `第 ${index + 1} 天缺少早餐`, index);
+    if (!day.meals.some((meal) => meal.type === "lunch")) add("NO_LUNCH", `第 ${index + 1} 天缺少午餐`, index);
+    if (!day.meals.some((meal) => meal.type === "dinner")) add("NO_DINNER", `第 ${index + 1} 天缺少晚餐`, index);
     for (const attraction of day.attractions) {
       const loc = attraction.location;
       if (loc && (Math.abs(loc.longitude) > 180 || Math.abs(loc.latitude) > 90)) {
-        errors.push(`景点「${attraction.name}」坐标非法`);
+        add("COORDINATES", `景点「${attraction.name}」坐标非法`, index);
       }
     }
   });
 
   if (plan.days.length > 0 && plan.days[0]!.date !== plan.start_date) {
-    errors.push(`首日 ${plan.days[0]!.date} 与 start_date ${plan.start_date} 不一致`);
+    add("START_DATE", `首日 ${plan.days[0]!.date} 与 start_date ${plan.start_date} 不一致`);
   }
   const lastDay = plan.days[plan.days.length - 1];
   if (lastDay && lastDay.date !== plan.end_date) {
-    errors.push(`末日 ${lastDay.date} 与 end_date ${plan.end_date} 不一致`);
+    add("END_DATE", `末日 ${lastDay.date} 与 end_date ${plan.end_date} 不一致`);
   }
 
   if (plan.budget) {
     const b = plan.budget;
     const sum = b.total_attractions + b.total_hotels + b.total_meals + b.total_transportation + b.total_inter_city_transport;
     if (Math.abs(sum - b.total) > 1) {
-      errors.push(`预算合计 ${b.total} 与分项之和 ${sum} 不一致`);
+      add("BUDGET_SUM", `预算合计 ${b.total} 与分项之和 ${sum} 不一致`);
     }
   }
 
-  return errors;
+  if (request) {
+    if (plan.days.length !== request.travel_days)
+      add("DAY_COUNT", `请求 ${request.travel_days} 天，实际 ${plan.days.length} 天`);
+    if (plan.start_date !== request.start_date || plan.end_date !== request.end_date)
+      add("DATE_RANGE", `请求日期应为 ${request.start_date} 至 ${request.end_date}`);
+    if (plan.city !== request.cities[0]?.city) add("PRIMARY_CITY", "首个城市与请求不符");
+    if (plan.cities.length && (plan.cities.length !== request.cities.length ||
+      plan.cities.some((city, i) => city !== request.cities[i]?.city))) {
+      add("CITY_LIST", "途经城市列表与请求顺序不一致");
+    }
+    issues.push(...cityIssues(request, plan));
+  }
+  return issues;
 }
 
-/** 逐日停留分配是否正确（多城市时每天的城市要在分配序列里）。 */
-export function validateCityAllocation(request: TripRequest, plan: TripPlan): string[] {
+function cityIssues(request: TripRequest, plan: TripPlan): PlanIssue[] {
   const expected = allocateCities(request.cities, request.travel_days);
-  const errors: string[] = [];
-  plan.days.forEach((day, index) => {
-    const want = expected[index];
-    if (want && day.city && day.city !== want) {
-      errors.push(`第 ${index + 1} 天应在 ${want}，实际为 ${day.city}`);
-    }
-  });
-  return errors;
+  return plan.days.flatMap((day, i) => expected[i] && day.city !== expected[i]
+    ? [{ code: "CITY", day_index: i, message: `第 ${i + 1} 天应在 ${expected[i]}，实际为 ${day.city}` }]
+    : []);
+}
+
+export function validateItinerary(plan: TripPlan): string[] {
+  return planIssues(plan).map(issue => issue.message);
+}
+
+export function validateCityAllocation(request: TripRequest, plan: TripPlan): string[] {
+  return cityIssues(request, plan).map(issue => issue.message);
+}
+
+/** 生成、评测共享相同的结构和请求约束。 */
+export function checkPlan(raw: unknown, request?: TripRequest): { plan: TripPlan | null; issues: PlanIssue[] } {
+  const parsed = TripPlanSchema.safeParse(raw);
+  if (!parsed.success) return { plan: null, issues: parsed.error.issues.map(i => ({
+    code: "SCHEMA", path: i.path.join("."), message: `${i.path.join(".")}: ${i.message}`,
+  })) };
+  const issues = planIssues(parsed.data, request);
+  return { plan: issues.length ? null : parsed.data, issues };
 }
 
 /**

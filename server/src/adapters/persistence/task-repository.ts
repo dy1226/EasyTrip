@@ -20,14 +20,15 @@ import type {
 import type { TaskRecord, TaskRepository } from "../../ports/index.ts";
 import type { AppConfig } from "../../config/index.ts";
 
-const FINAL_STATUSES: ReadonlySet<TaskStatus> = new Set(["completed", "failed", "cancelled"]);
+const FINAL_STATUSES: ReadonlySet<TaskStatus> = new Set(["completed", "partial", "failed", "cancelled"]);
 
 export const isFinalStatus = (status: TaskStatus): boolean => FINAL_STATUSES.has(status);
 
 /** 状态机：集中定义合法转移，非法转移直接抛错。 */
 const ALLOWED_TRANSITIONS: Record<TaskStatus, TaskStatus[]> = {
   queued: ["running", "cancelled", "failed"],
-  running: ["running", "completed", "failed", "cancelled"],
+  running: ["running", "completed", "partial", "failed", "cancelled"],
+  partial: ["completed"],
   completed: [],
   failed: ["running"], // 允许重启后人工重跑
   cancelled: [],

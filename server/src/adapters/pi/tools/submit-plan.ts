@@ -7,9 +7,9 @@
 
 import { defineTool, type ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { TripPlanSchema } from "../../../contracts/index.ts";
-import { validateCityAllocation, validateItinerary } from "../../../domain/itinerary.ts";
-import type { TripPlan, TripRequest } from "../../../contracts/index.ts";
+import type { VerifyPlan } from "../../../application/verify-plan.ts";
+import { checkPlan, type PlanIssue } from "../../../domain/itinerary.ts";
+import { TripPlanSchema, type TripPlan, type TripRequest } from "../../../contracts/index.ts";
 
 /**
  * 把 zod schema 转成 TypeBox/JSON Schema 太绕，这里手写一份与 contracts/plan.ts 对齐的
@@ -46,6 +46,7 @@ export const TripPlanParameters = Type.Object({
       attractions: Type.Array(
         Type.Object({
           name: Type.String(),
+          poi_id: Type.Optional(Type.String({ description: "高德工具返回的景点 ID，未知则省略" })),
           name_zh: Type.Optional(Type.String()),
           address: Type.Optional(Type.String()),
           location: Type.Optional(
@@ -101,59 +102,77 @@ export interface SubmitPlanController {
   submitted: TripPlan | null;
   /** 提交次数（用于观测模型是否反复被拒）。 */
   attempts: number;
+  acceptedId?: string;
+  draft?: TripPlan;
+  repairDay?: number;
+  busy?: boolean;
+  records?: Map<string, { plan: unknown; issues: PlanIssue[] }>;
 }
 
 export function createSubmitPlanTool(
   controller: SubmitPlanController,
   request?: TripRequest,
+  verify?: VerifyPlan,
 ): ToolDefinition<typeof TripPlanParameters, unknown> {
-  return defineTool({
+  return defineTool<typeof TripPlanParameters, unknown>({
     name: "submit_trip_plan",
     label: "提交旅行计划",
-    description:
-      "提交最终的旅行计划。字段必须完整；预算为纯数字且分项之和等于合计。校验失败会返回错误列表，请修正后重新提交。",
+    description: "首次提交完整计划。若反馈指定局部修复，保留顶层字段，days 只提交该日及原 day_index。最多修复两次。",
     parameters: TripPlanParameters,
-    execute: async (_toolCallId, params) => {
-      controller.attempts += 1;
-      const parsed = TripPlanSchema.safeParse(params);
-      if (!parsed.success) {
-        const issues = parsed.error.issues
-          .slice(0, 12)
-          .map((issue) => `${issue.path.join(".")}: ${issue.message}`)
-          .join("；");
+    execute: async (id, params) => {
+      const reject = (issues: PlanIssue[], hint: string) => {
+        const label = issues[0]?.code === "SCHEMA" ? "计划字段" :
+          issues.some(i => i.code === "CITY") ? "城市分配" : "计划内容";
+        const reason = issues.slice(0, 12).map(i => `[${i.code}] ${i.message}`).join("；");
         return {
-          content: [{ type: "text" as const, text: `计划字段不合法：${issues}。请修正后重新提交。` }],
-          details: {},
-          isError: true,
+          content: [{ type: "text" as const, text: `${label}不合法：${reason}。${hint}` }],
+          details: { issues }, isError: true, terminate: controller.attempts >= 3,
         };
-      }
-      const errors = validateItinerary(parsed.data);
-      if (errors.length > 0) {
-        return {
-          content: [{ type: "text" as const, text: `计划内容不合法：${errors.join("；")}。请修正后重新提交。` }],
-          details: {},
-          isError: true,
-        };
-      }
-      // 多城市：每天的 city 必须与按停留天数分配的序列一致。
-      if (request) {
-        const allocationErrors = validateCityAllocation(request, parsed.data);
-        if (allocationErrors.length > 0) {
-          return {
-            content: [
-              { type: "text" as const, text: `城市分配不合法：${allocationErrors.join("；")}。请修正后重新提交。` },
-            ],
-            details: {},
-            isError: true,
-          };
-        }
-      }
-      controller.submitted = parsed.data;
-      return {
-        content: [{ type: "text" as const, text: "计划已接收。" }],
-        details: parsed.data,
-        terminate: true,
       };
+      if (controller.busy || controller.submitted || controller.attempts >= 3)
+        return reject([{ code: "ATTEMPT_LIMIT", message: "不可重复提交" }], "");
+      controller.attempts++;
+      controller.busy = true;
+      try {
+        const index = controller.repairDay;
+        let candidate: unknown = params;
+        if (controller.draft && index !== undefined) {
+          const day = params.days?.find(d => d.day_index === index);
+          if (day) {
+            const merged = structuredClone(controller.draft);
+            candidate = { ...merged, days: merged.days.map((d, i) => i === index ? day : d) };
+          } else candidate = null;
+        }
+        const { plan, issues } = checkPlan(candidate, request);
+        if (plan && verify) issues.push(...await verify(plan));
+        const day = issues[0]?.day_index;
+        if (day !== undefined && issues.every(i => i.day_index === day)) {
+          // 结构有效的单日业务错误也能局部修复，例如第二天分配错城市。
+          const draft = plan ?? TripPlanSchema.safeParse(candidate).data;
+          if (draft) {
+            controller.repairDay = day;
+            controller.draft = draft;
+          }
+        } else if (!issues.some(i => i.code === "SCHEMA")) {
+          controller.repairDay = undefined;
+          controller.draft = undefined;
+        }
+        controller.records?.set(id, { plan: plan ?? candidate, issues });
+        if (!plan || issues.length) {
+          const hint = controller.repairDay !== undefined
+            ? `局部修复：days 只提交 day_index=${controller.repairDay} 的完整一天，其他日期已保留。`
+            : "请修正后重新提交完整计划。";
+          return reject(issues, controller.attempts >= 3 ? "修复次数已用完。" : hint);
+        }
+        controller.submitted = plan;
+        controller.acceptedId = id;
+        return {
+          content: [{ type: "text" as const, text: "计划已接收。" }],
+          details: plan, terminate: true,
+        };
+      } finally {
+        controller.busy = false;
+      }
     },
   });
 }

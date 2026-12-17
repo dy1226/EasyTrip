@@ -7,10 +7,11 @@
  */
 
 import type { AgentRunner, MemoryStore, Span, TaskRepository, Tracer } from "../ports/index.ts";
-import type { Activity, TaskEvent, TripRequest } from "../contracts/index.ts";
+import type { Activity, TaskEvent, TripPlan, TripRequest } from "../contracts/index.ts";
 import type { MemoryManager } from "./memory-manager.ts";
-import { validateTripRequest } from "../domain/itinerary.ts";
-import { TripPlanSchema, normalizeTripRequest } from "../contracts/index.ts";
+import { mergeDay, retryContext, retryRequest, type PartialPlan } from "./partial-plan.ts";
+import { checkPlan, validateTripRequest } from "../domain/itinerary.ts";
+import { normalizeTripRequest } from "../contracts/index.ts";
 import { runWithTracer, currentTracer } from "../adapters/observability/context.ts";
 
 export type EventSink = (event: TaskEvent) => void;
@@ -112,8 +113,9 @@ export class PlanTripUseCase {
       let tokenTotal = 0;
       const budget = this.deps.tokenBudget ?? Number.POSITIVE_INFINITY;
       let overBudget = false;
+      let planning = false;
 
-      const agentSpan = tracer?.startSpan("agent.run", taskSpan, { task_id: taskId, model: request.language });
+      const agentSpan = tracer?.startSpan("agent.run", taskSpan, { task_id: taskId, language: request.language });
       const runOptions = {
         request,
         taskId,
@@ -129,11 +131,16 @@ export class PlanTripUseCase {
             controller.abort();
           }
         },
+        onEvent: (event: TaskEvent) => {
+          if (event.stage !== "planning") return;
+          planning = true;
+          void push({ status: "running", stage: "planning", progress: 50, message: "正在规划行程并核对资料…" });
+        },
         onActivity: (activity: Activity) => {
           void push({
             status: "running",
-            stage: "collecting",
-            progress: 40,
+            stage: planning ? "planning" : "collecting",
+            progress: planning ? 60 : 40,
             message: activity.phase === "start" ? `正在执行：${activity.label}` : `${activity.label} 完成`,
             activity,
           });
@@ -168,17 +175,25 @@ export class PlanTripUseCase {
         message: "正在校验行程结构与预算...",
       });
 
+      if (!result.plan && result.partial) {
+        await push({
+          status: "partial", stage: "partial", progress: 100,
+          message: `已保留有效行程，${result.partial.recovery.failed.length} 天需要重新规划`,
+          result: { plan_id: taskId, data: result.partial }, usage,
+        });
+        return;
+      }
       if (!result.plan) {
         throw new Error(`模型未能提交合法的行程计划。${result.text ? `模型输出：${result.text.slice(0, 400)}` : ""}`);
       }
-      const parsed = TripPlanSchema.safeParse(result.plan);
-      if (!parsed.success) {
-        throw new Error(`计划结构不合法：${parsed.error.issues.map((i) => i.path.join(".")).slice(0, 6).join("、")}`);
+      const { plan, issues } = checkPlan(result.plan, request);
+      if (!plan) {
+        throw new Error(`计划校验失败：${issues.slice(0, 6).map(i => i.message).join("、")}`);
       }
 
       // 记忆提取：只在成功后异步执行，失败不影响主流程。
       if (request.user_id) {
-        void this.extractMemory(request, parsed.data.overall_suggestions ?? "").catch(() => {});
+        void this.extractMemory(request, plan.overall_suggestions ?? "").catch(() => {});
       }
 
       const planId = taskId;
@@ -187,11 +202,14 @@ export class PlanTripUseCase {
         stage: "completed",
         progress: 100,
         message: "旅行计划生成完成！",
-        result: { plan_id: planId, data: parsed.data },
+        result: { plan_id: planId, data: plan },
         usage,
       });
     } catch (error) {
-      // 取消导致的失败应当记为 cancelled，而不是 failed。
+      if (usage.inputTokens + usage.outputTokens >= (this.deps.tokenBudget ?? Infinity)) {
+        await push({ status: "failed", stage: "failed", progress: 100, message: "任务 Token 预算耗尽", error: "token 预算超限", usage });
+        return;
+      }
       if (controller.signal.aborted) {
         await push({ status: "cancelled", stage: "cancelled", progress: 100, message: "任务已取消", usage });
         return;
@@ -210,6 +228,71 @@ export class PlanTripUseCase {
       inflight.delete(taskId);
       taskSpan?.setAttribute("token_total", usage.inputTokens + usage.outputTokens);
       taskSpan?.end();
+    }
+  }
+
+  /** 同任务串行提交。先占用版本，再调用模型，避免重复点击造成重复计费。 */
+  private readonly repairing = new Set<string>();
+
+  async retryDay(taskId: string, index: number, version: number, userId: string) {
+    if (this.repairing.has(taskId)) throw new RetryError(409, "该行程正在修复中");
+    this.repairing.add(taskId);
+    try {
+      const { tasks, agent, publish } = this.deps;
+      const record = await tasks.get(taskId);
+      if (!record) throw new RetryError(404, "行程不存在");
+      const request = normalizeTripRequest(record.requestPayload);
+      if (request.user_id !== userId) throw new RetryError(404, "行程不存在");
+      const partial = (record.result as { data?: PartialPlan })?.data;
+      if (record.status !== "partial" || partial?.recovery?.version !== version)
+        throw new RetryError(409, "行程已更新，请刷新后重试");
+      const failed = partial.recovery.failed.find(f => f.day_index === index);
+      if (!failed) throw new RetryError(400, "只能重试未完成的日期");
+      const usage = { inputTokens: 0, outputTokens: 0 };
+      const controller = new AbortController();
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(240_000)]);
+      inflight.set(taskId, controller);
+      let data: PartialPlan | TripPlan;
+      let reason = "";
+      try {
+        const single = retryRequest(request, partial, index);
+        const retry = await agent.run({
+          taskId: `${taskId}-v${version}-d${index}`, request: single, signal,
+          memorySnippet: retryContext(request, partial, index),
+          onUsage: delta => {
+            usage.inputTokens += delta.inputTokens;
+            usage.outputTokens += delta.outputTokens;
+            if (usage.inputTokens + usage.outputTokens >= (this.deps.tokenBudget ?? Infinity)) controller.abort();
+          },
+        });
+        signal.throwIfAborted();
+        const checked = checkPlan(retry.plan, single);
+        if (!checked.plan) throw new Error("该日未通过复验，请重试");
+        data = mergeDay(request, partial, checked.plan, index);
+      } catch (error) {
+        const preserved = structuredClone(partial);
+        preserved.recovery.version++;
+        reason = signal.aborted ? "本次重试已停止，已保留其他日期" :
+          (error instanceof Error && /^(缺少与[前后]一城市|重算费用|该日未通过)/.test(error.message)
+            ? error.message : "重试失败，已保留其他日期");
+        preserved.recovery.failed.find(f => f.day_index === index)!.reason = reason;
+        data = preserved;
+      } finally {
+        inflight.delete(taskId);
+      }
+      const status = "recovery" in data ? "partial" : "completed";
+      const event: TaskEvent = {
+        task_id: taskId, status, stage: status, progress: 100, at: Date.now(),
+        message: reason || `第 ${index + 1} 天已重新规划`,
+        result: { plan_id: taskId, data },
+        usage: { inputTokens: (record.usage?.inputTokens ?? 0) + usage.inputTokens,
+          outputTokens: (record.usage?.outputTokens ?? 0) + usage.outputTokens },
+      };
+      await tasks.append(taskId, event);
+      publish(event);
+      return { success: !reason, data, message: event.message };
+    } finally {
+      this.repairing.delete(taskId);
     }
   }
 
@@ -246,4 +329,8 @@ export class RequestValidationError extends Error {
     super(errors.join("；"));
     this.name = "RequestValidationError";
   }
+}
+
+export class RetryError extends Error {
+  constructor(readonly status: number, message: string) { super(message); }
 }

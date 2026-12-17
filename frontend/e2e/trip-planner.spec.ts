@@ -15,6 +15,8 @@ test.describe('规划主流程', () => {
     await stays.nth(1).locator('input.city').fill('苏州')
     await expect(page.locator('.form-head')).toContainText('共 5 天')
 
+    await page.getByLabel('总预算上限').fill('2000')
+    await page.getByLabel('每日游玩及交通').fill('8')
     // 偏好与补充要求。
     await page.getByRole('button', { name: '美食' }).click()
     await page.locator('textarea').fill('想多吃本地小吃')
@@ -46,6 +48,11 @@ test.describe('规划主流程', () => {
       { city: '苏州', days: 2 },
     ])
     expect(payload.travel_days).toBe(5)
+    expect(payload.budget_limit).toBe(2000)
+    expect(payload.daily_minutes).toBe(480)
+    await expect(result).toContainText('高德已核实')
+    await expect(result).toContainText('待确认 · 存在同名景点')
+    await expect(result).toContainText('步行时间待确认')
     expect(payload.preferences).toEqual(['美食'])
     expect(payload.free_text_input).toBe('想多吃本地小吃')
     expect(payload.user_id).toBeTruthy()
@@ -177,4 +184,24 @@ test.describe('响应式布局', () => {
 test('计划夹具自洽：每天都有城市与 D 序号', async () => {
   expect(plan.days.map((day) => day.day_index)).toEqual([0, 1])
   expect(plan.days.every((day) => day.city)).toBe(true)
+})
+
+test('部分交付仅重试失败日，成功后恢复行程对话', async ({ page }) => {
+  await mockBackend(page, { outcome: 'partial' })
+  const calls: unknown[] = []
+  await page.route('**/api/trip/retry-day/plan-e2e', route => {
+    calls.push(route.request().postDataJSON())
+    return route.fulfill({ json: { success: true, data: plan } })
+  })
+  await page.goto('/')
+  await page.getByRole('button', { name: '生成旅行计划 →' }).click()
+  await expect(page.locator('.result')).toContainText('断桥残雪')
+  await expect(page.locator('.result')).toContainText('时间冲突')
+  await expect(page.locator('.result')).not.toContainText('拙政园')
+  await expect(page.locator('.dock')).toHaveCount(0)
+  await page.getByRole('button', { name: '重新规划第 2 天' }).click()
+  await expect(page.locator('.result')).toContainText('拙政园')
+  await expect(page.locator('.result')).toContainText('断桥残雪')
+  await expect(page.locator('.dock')).toBeVisible()
+  expect(calls).toEqual([expect.objectContaining({ day_index: 1, version: 1 })])
 })

@@ -51,6 +51,13 @@ export interface Budget {
 }
 
 export interface DayPlan {
+  verification?: {
+    source: 'amap'
+    pois: { status: 'verified' | 'unknown' | 'conflict'; id?: string; reason?: string }[]
+    routes: { mode: 'walking' | 'driving' | 'transit'; minutes: number | null; reason?: string }[]
+    known_minutes: number
+    limit_minutes: number
+  }
   date: string
   day_index: number
   city: string
@@ -76,6 +83,7 @@ export interface WeatherInfo {
 }
 
 export interface TripPlan {
+  recovery?: { version: number; failed: { day_index: number; reason: string }[] }
   city: string
   cities: string[]
   start_date: string
@@ -83,10 +91,13 @@ export interface TripPlan {
   days: DayPlan[]
   weather_info: WeatherInfo[]
   overall_suggestions?: string
+  budget_warnings?: string[]
   budget?: Budget
 }
 
 export interface TripFormData {
+  budget_limit?: number
+  daily_minutes?: number
   city?: string
   cities: CityStay[]
   start_date: string
@@ -102,7 +113,7 @@ export interface TripFormData {
 
 // ===== 任务与事件（与 server/src/contracts/events.ts 对齐）=====
 
-export type TaskStatus = 'queued' | 'running' | 'completed' | 'failed' | 'cancelled'
+export type TaskStatus = 'queued' | 'running' | 'partial' | 'completed' | 'failed' | 'cancelled'
 
 export type TaskStage =
   | 'submitted'
@@ -110,7 +121,7 @@ export type TaskStage =
   | 'collecting'
   | 'planning'
   | 'validating'
-  | 'completed'
+  | 'partial' | 'completed'
   | 'failed'
   | 'cancelled'
 
@@ -159,6 +170,7 @@ export type WsFrame =
   | { type: 'error'; data: { message: string } }
 
 export interface TripHistoryItem {
+  partial?: boolean
   plan_id: string
   task_id: string
   city: string

@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { normalizeTripRequest } from "../../src/contracts/index.ts";
+import { salvage, mergeDay } from "../../src/application/partial-plan.ts";
 import { PlanTripUseCase } from "../../src/application/plan-trip.ts";
 import { InMemoryStore, MemoryManager } from "../../src/application/memory-manager.ts";
 import { JsonlTaskRepository } from "../../src/adapters/persistence/task-repository.ts";
@@ -133,7 +135,7 @@ async function runCase(
   // 等待后台执行完成（event loop 上轮询任务快照）。
   for (let i = 0; i < 100; i += 1) {
     const snapshot = await tasks.snapshot(taskId);
-    if (snapshot && ["completed", "failed", "cancelled"].includes(snapshot.status)) {
+    if (snapshot && ["completed", "partial", "failed", "cancelled"].includes(snapshot.status)) {
       return { taskId, events, snapshot };
     }
     await new Promise((resolve) => setTimeout(resolve, 10));
@@ -287,5 +289,81 @@ describe("PlanTripUseCase（假 LLM E2E）", () => {
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
     throw new Error("未写入记忆");
+  });
+});
+
+describe("部分交付与按日重试", () => {
+  const request = normalizeTripRequest({
+    city: "杭州", travel_days: 2, start_date: validPlan.start_date, end_date: validPlan.end_date,
+    transportation: "公交", accommodation: "民宿", user_id: "test-user",
+  });
+  const oneDay = {
+    ...validPlan, start_date: validPlan.end_date, days: [{ ...validPlan.days[1]!, day_index: 0 }],
+  };
+  async function draft() {
+    const p = await salvage(request, [{ plan: { ...validPlan, days: [validPlan.days[0], { broken: true }] },
+      issues: [] }], async () => []);
+    return p!;
+  }
+
+  it("拒绝全部无效的日期；结构损坏的第二天不会覆盖第一天", async () => {
+    expect(await salvage(request, [{ plan: {}, issues: [] }], async () => [])).toBeUndefined();
+    const partial = await draft();
+    expect(partial.recovery.failed).toMatchObject([{ day_index: 1 }]);
+    expect(partial.days[0]?.attractions[0]?.name).toBe("西湖");
+    expect(partial.days[1]?.attractions).toEqual([]);
+  });
+
+  it("部分交付落盘并重放，重复点击只生成一次，旧版本不再生成", async () => {
+    const partial = await draft();
+    let calls = 0;
+    const agent = { async run(opts: AgentRunnerOptions) {
+      calls++;
+      if (calls === 1) return { partial, plan: null, text: "" };
+      expect(opts.request).toMatchObject({ travel_days: 1, start_date: validPlan.end_date });
+      expect(opts.memorySnippet).toContain("西湖");
+      await new Promise(r => setTimeout(r, 15));
+      return { plan: oneDay, text: "" };
+    }, async dispose() {} };
+    const { taskId, snapshot } = await runCase(agent, request);
+    expect(snapshot.status).toBe("partial");
+    const tasks = new JsonlTaskRepository(config);
+    await tasks.reconcileOnStartup();
+    expect((await tasks.get(taskId))?.status).toBe("partial");
+    const retry = new PlanTripUseCase({ tasks, agent, publish() {},
+      memory: new MemoryManager(new InMemoryStore(), config, clock, logger) });
+    await expect(retry.retryDay(taskId, 1, 1, "other")).rejects.toMatchObject({ status: 404 });
+    await expect(retry.retryDay(taskId, 0, 1, request.user_id)).rejects.toMatchObject({ status: 400 });
+    const pending = retry.retryDay(taskId, 1, 1, request.user_id);
+    await expect(retry.retryDay(taskId, 1, 1, request.user_id)).rejects.toMatchObject({ status: 409 });
+    const result = await pending;
+    expect(result.success).toBe(true);
+    expect(result.data.days[0]).toEqual(partial.days[0]);
+    expect(result.data.days[1]?.day_index).toBe(1);
+    expect((await new JsonlTaskRepository(config).get(taskId))?.status).toBe("completed");
+    await expect(retry.retryDay(taskId, 1, 1, request.user_id)).rejects.toMatchObject({ status: 409 });
+    expect(calls).toBe(2);
+  });
+
+  it("再次失败时保留已验证内容，递增版本并允许重试", async () => {
+    const partial = await draft();
+    const { taskId } = await runCase({ run: async () => ({ plan: null, text: "", partial }), async dispose() {} }, request);
+    const tasks = new JsonlTaskRepository(config);
+    const retry = new PlanTripUseCase({ tasks, agent: new FakeAgent(null), publish() {},
+      memory: new MemoryManager(new InMemoryStore(), config, clock, logger) });
+    const result = await retry.retryDay(taskId, 1, 1, request.user_id);
+    expect(result.success).toBe(false);
+    expect(result.data).toMatchObject({ recovery: { version: 2 } });
+    expect(result.data.days[0]).toEqual(partial.days[0]);
+    await expect(retry.retryDay(taskId, 1, 1, request.user_id)).rejects.toMatchObject({ status: 409 });
+  });
+
+  it("拒绝累计超预算或缺少跨城衔接的合并", async () => {
+    const partial = await draft();
+    const expensive = structuredClone(oneDay);
+    expensive.days[0]!.attractions[0]!.ticket_price = 101;
+    expect(() => mergeDay({ ...request, budget_limit: 100 }, partial, expensive, 1)).toThrow(/超过上限/);
+    partial.days[0]!.city = "上海";
+    expect(() => mergeDay(request, partial, oneDay, 1)).toThrow(/交通衔接/);
   });
 });

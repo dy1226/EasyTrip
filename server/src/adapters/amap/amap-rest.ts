@@ -8,7 +8,7 @@
  * 所有请求都经过令牌桶限速与熔断器。
  */
 
-import type { Clock, Logger, MapProvider } from "../../ports/index.ts";
+import type { Clock, Logger, MapProvider, Poi, RouteMode } from "../../ports/index.ts";
 import type { AppConfig } from "../../config/index.ts";
 import { CircuitBreaker } from "./circuit-breaker.ts";
 import { TokenBucket } from "./limiter.ts";
@@ -104,7 +104,11 @@ export class AmapRestClient implements MapProvider {
         const retryable = response.status >= 500 || response.status === 429;
         throw new AmapRequestError(`HTTP ${response.status}`, retryable, response.status);
       }
-      return (await response.json()) as T & { status?: string; info?: string };
+      const data = await response.json() as T & { status?: string; info?: string; infocode?: string };
+      if (["10004", "10016", "10019", "10020", "10021"].includes(data.infocode ?? "")) {
+        throw new AmapRequestError("高德暂时限流或服务繁忙", true);
+      }
+      return data;
     };
 
     const tracer = currentTracer();
@@ -173,21 +177,54 @@ export class AmapRestClient implements MapProvider {
     return { longitude: lon!, latitude: lat! };
   }
 
-  async searchPoi(keywords: string, city: string): Promise<string> {
+  private async rawPois(keywords: string, city: string) {
     const data = await this.request<AmapPoiResponse>("/v3/place/text", {
       keywords,
-      city,
-      citylimit: "true",
+      ...(city ? { city, citylimit: "true" } : {}),
       offset: "10",
       page: "1",
       extensions: "all",
     });
-    const pois = data?.pois ?? [];
+    return Array.isArray(data?.pois) ? data.pois : null;
+  }
+
+  async findPois(keywords: string, city: string): Promise<Poi[] | null> {
+    const raw = await this.rawPois(keywords, city);
+    if (!raw) return null;
+    const text = (v: unknown) => typeof v === "string" ? v.trim() : "";
+    return raw.flatMap(p => {
+      const coords = text(p.location).split(",");
+      if (coords.length !== 2 || coords.some(v => !v.trim()) || !text(p.id) || !text(p.name)) return [];
+      const longitude = Number(coords[0]), latitude = Number(coords[1]);
+      if (!(Math.abs(longitude) <= 180 && Math.abs(latitude) <= 90)) return [];
+      return [{ id: p.id!, name: p.name!, city: text(p.cityname), district: text(p.adname),
+        address: text(p.address), location: { longitude, latitude } }];
+    });
+  }
+
+  async routeMinutes(from: Poi, to: Poi, mode: RouteMode): Promise<number | null> {
+    const point = (p: Poi) => `${p.location.longitude},${p.location.latitude}`;
+    const path = mode === "transit" ? "transit/integrated" : mode;
+    type Path = { duration?: string };
+    const data = await this.request<{ route?: { paths?: Path[]; transits?: Path[] } }>(
+      "/v3/direction/" + path, {
+        origin: point(from), destination: point(to),
+        ...(mode === "transit" ? { city: from.city, cityd: to.city } : {}),
+      });
+    const options = mode === "transit" ? data?.route?.transits : data?.route?.paths;
+    const seconds = Number(options?.[0]?.duration);
+    return Number.isFinite(seconds) && seconds > 0 ? Math.ceil(seconds / 60) : null;
+  }
+
+  async searchPoi(keywords: string, city: string): Promise<string> {
+    const pois = await this.rawPois(keywords, city) ?? [];
     if (pois.length === 0) return `高德未找到 POI: ${city} ${keywords}`;
     return pois
       .map((poi) => {
         const parts = [`名称: ${poi.name ?? ""}`, `地址: ${poi.address ?? ""}`];
-        if (poi.location) {
+        if (poi.id) parts.push("POI ID: " + poi.id);
+        if (poi.cityname) parts.push("城市: " + poi.cityname);
+        if (typeof poi.location === "string") {
           const [lon, lat] = poi.location.split(",");
           parts.push(`坐标: ${lon},${lat}`);
         }

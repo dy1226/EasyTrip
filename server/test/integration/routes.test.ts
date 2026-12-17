@@ -55,10 +55,29 @@ async function buildApp() {
   await app.listen({ host: "127.0.0.1", port: 0 });
   const address = app.server.address();
   const base = typeof address === "object" && address ? `http://127.0.0.1:${address.port}` : "";
-  return { app, base, chats, conversations };
+  return { app, base, chats, conversations, tasks };
 }
 
 describe("routes: /api/chat", () => {
+  it("Patch 通过行程编号取回原请求，忽略客户端传入的约束", async () => {
+    const { app, tasks, chats } = await buildApp();
+    try {
+      const id = crypto.randomUUID();
+      await tasks.create(id, {
+        user_id: "u1", cities: [{ city: "杭州", days: 1 }], city: "杭州",
+        travel_days: 1, start_date: "2026-01-01", end_date: "2026-01-01",
+        transportation: "公交", accommodation: "民宿",
+      });
+      const payload = { plan_id: id, mode: "patch", user_id: "u1", message: "换景点", request: { city: "上海" } };
+      const res = await app.inject({ method: "POST", url: "/api/chat", payload });
+      expect(res.statusCode).toBe(200);
+      expect(chats[0]?.request?.city).toBe("杭州");
+      const denied = await app.inject({ method: "POST", url: "/api/chat", payload: { ...payload, user_id: "u2" } });
+      expect(denied.statusCode).toBe(404);
+    } finally {
+      await app.close();
+    }
+  });
   /** fetch 的 json() 返回 unknown，这里统一断言成约定的响应形状。 */
   const readJson = async <T>(response: Response): Promise<T> => (await response.json()) as T;
   type ListResponse = { data: { id: string }[] };

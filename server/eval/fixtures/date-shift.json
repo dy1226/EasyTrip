@@ -1,0 +1,39 @@
+{
+  "attempts": [
+    {},
+    {
+      "city": "南京",
+      "start_date": "2026-11-09",
+      "end_date": "2026-11-09",
+      "days": [
+        {
+          "day_index": 0,
+          "date": "2026-11-09",
+          "city": "南京",
+          "attractions": [
+            {
+              "name": "南京示例景点"
+            }
+          ],
+          "meals": [
+            {
+              "type": "breakfast",
+              "name": "breakfast"
+            },
+            {
+              "type": "lunch",
+              "name": "lunch"
+            },
+            {
+              "type": "dinner",
+              "name": "dinner"
+            }
+          ]
+        }
+      ],
+      "cities": [
+        "南京"
+      ]
+    }
+  ]
+}

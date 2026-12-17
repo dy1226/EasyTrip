@@ -8,6 +8,7 @@
  *    返回值里带回修改后的计划。
  */
 
+import type { TripRequest } from "../contracts/index.ts";
 import type { AppConfig } from "../config/index.ts";
 import type { ChatMessageRecord, ConversationStore, Logger } from "../ports/index.ts";
 import { CHAT_SYSTEM_PROMPT } from "../adapters/pi/prompts.ts";
@@ -19,6 +20,7 @@ export interface ChatDeps {
   conversations?: ConversationStore;
   /** 对话式补丁：存在时 mode="patch" 可用。 */
   patchPlan?: (input: {
+    request?: TripRequest;
     plan: unknown;
     message: string;
     history: ChatMessageRecord[];
@@ -27,6 +29,8 @@ export interface ChatDeps {
 
 export interface ChatPayload {
   message: string;
+  plan_id?: string;
+  request?: TripRequest;
   plan?: unknown;
   history?: unknown[];
   language?: string;
@@ -103,6 +107,7 @@ export function createChatUseCase(deps: ChatDeps) {
     if (payload.mode === "patch" && deps.patchPlan && payload.plan) {
       try {
         const { reply, plan } = await deps.patchPlan({
+          request: payload.request,
           plan: payload.plan,
           message: payload.message,
           history,

@@ -20,6 +20,8 @@ import { InMemoryConversationStore } from "./adapters/persistence/in-memory-conv
 import { MemoryManager, InMemoryStore } from "./application/memory-manager.ts";
 import { PlanTripUseCase } from "./application/plan-trip.ts";
 import { createChatUseCase } from "./application/chat.ts";
+import { TripSupervisor } from "./application/supervisor.ts";
+import { createResearcher } from "./adapters/pi/research.ts";
 import { PiAgentRunner } from "./adapters/pi/agent-runner.ts";
 import { createExtensions } from "./adapters/pi/extensions/index.ts";
 import { WsHub } from "./adapters/web/ws-hub.ts";
@@ -37,7 +39,7 @@ export interface AppContext {
 }
 
 export async function createApp(
-  overrides: { config?: AppConfig; memoryStore?: MemoryStore; conversationStore?: ConversationStore } = {},
+  overrides: { skipTaskReconciliation?: boolean; config?: AppConfig; memoryStore?: MemoryStore; conversationStore?: ConversationStore } = {},
 ): Promise<AppContext> {
   const config = overrides.config ?? loadConfig();
   const logger = createLogger(config.logLevel);
@@ -54,7 +56,7 @@ export async function createApp(
   await conversations.init();
 
   const tasks = new JsonlTaskRepository(config);
-  await tasks.reconcileOnStartup();
+  if (!overrides.skipTaskReconciliation) await tasks.reconcileOnStartup();
 
   const map = new AmapRestClient(config, clock, logger);
   const content = new BrowserSearchProvider({ enabled: false }, logger);
@@ -78,7 +80,7 @@ export async function createApp(
     ],
     rateLimits: { attraction_agent: config.amap.qps, weather_agent: config.amap.qps, hotel_agent: config.amap.qps },
   });
-  const agent = new PiAgentRunner({
+  const planner = new PiAgentRunner({
     config,
     map,
     content: poiSearch,
@@ -87,6 +89,10 @@ export async function createApp(
     logger,
     extensions,
     extraTools: agentTools,
+  });
+
+  const agent = new TripSupervisor(planner, createResearcher(config, map), {
+    mode: config.agentMode, concurrency: 3, timeoutMs: 45_000, tokenBudget: config.cost.taskTokenBudget,
   });
 
   const hub = new WsHub();
@@ -103,7 +109,7 @@ export async function createApp(
     config,
     logger,
     conversations,
-    patchPlan: (input) => agent.runChatPatch(input),
+    patchPlan: (input) => planner.runChatPatch(input),
   });
 
   const app = Fastify({ logger: false, bodyLimit: 2 * 1024 * 1024 });

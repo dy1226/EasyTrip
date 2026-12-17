@@ -1,0 +1,39 @@
+{
+  "attempts": [
+    {},
+    {
+      "city": "长沙",
+      "start_date": "2026-11-08",
+      "end_date": "2026-11-08",
+      "days": [
+        {
+          "day_index": 0,
+          "date": "2026-11-08",
+          "city": "长沙",
+          "attractions": [
+            {
+              "name": "长沙示例景点"
+            }
+          ],
+          "meals": [
+            {
+              "type": "breakfast",
+              "name": "breakfast"
+            },
+            {
+              "type": "lunch",
+              "name": "lunch"
+            },
+            {
+              "type": "dinner",
+              "name": "dinner"
+            }
+          ]
+        }
+      ],
+      "cities": [
+        "长沙"
+      ]
+    }
+  ]
+}

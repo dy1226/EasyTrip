@@ -16,6 +16,8 @@ export const TripRequestSchema = z.object({
   start_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "start_date 必须为 YYYY-MM-DD"),
   end_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "end_date 必须为 YYYY-MM-DD"),
   travel_days: z.number().int().min(1).max(30),
+  budget_limit: z.number().positive().optional(),
+  daily_minutes: z.number().int().min(60).max(1440).optional(),
   transportation: z.string().min(1).max(64),
   accommodation: z.string().min(1).max(64),
   preferences: z.array(z.string().max(64)).max(10).default([]),
