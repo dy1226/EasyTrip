@@ -17,7 +17,7 @@ export function save(path: string, data: unknown) {
 }
 export const variants = ["original", "single", "multi"] as const;
 export type Variant = typeof variants[number];
-export const fileOf = (id: string, variant: Variant | "auto") => resolve(root, id + "." + variant + ".json");
+export const fileOf = (id: string, variant: Variant | "auto" | "full" | "compact" | "focused") => resolve(root, id + "." + variant + ".json");
 export const cases = readdirSync(resolve(import.meta.dirname, "cases")).filter(f => f.endsWith(".json")).sort().flatMap(f => {
   const raw = read<{name: string; request: unknown; fixture_only?: boolean}>(resolve(import.meta.dirname, "cases", f));
   return raw.fixture_only ? [] : [{ id: f.slice(0, -5), name: raw.name, request: normalizeTripRequest(raw.request) }];

@@ -17,7 +17,7 @@ import type { Activity, TaskEvent, TripPlan } from "../../contracts/index.ts";
 import { createModelRuntime } from "./model-runtime.ts";
 import { PLANNER_SYSTEM_PROMPT, buildPlannerUserPrompt, COLLECTOR_ATTRACTION_PROMPT, COLLECTOR_HOTEL_PROMPT, COLLECTOR_WEATHER_PROMPT, PATCH_SYSTEM_PROMPT } from "./prompts.ts";
 import { createSubmitPlanTool, type SubmitPlanController } from "./tools/submit-plan.ts";
-import { createPatchPlanTool, type PatchPlanController } from "./tools/patch-plan.ts";
+import { createPatchPlanTool, createReadDayTool, type PatchPlanController } from "./tools/patch-plan.ts";
 import { createSubAgentTools, type SubAgentDeps } from "./tools/sub-agents.ts";
 import { withCache } from "./tools/cached.ts";
 import type { EasyTripExtension } from "./extensions/index.ts";
@@ -27,6 +27,7 @@ import { normalizeTripRequest, TripPlanSchema, type TripRequest } from "../../co
 import type { PlanIssue } from "../../domain/itinerary.ts";
 import { salvage } from "../../application/partial-plan.ts";
 import { createVerifier } from "../../application/verify-plan.ts";
+import { plannerMessages, briefsText, historyText, evidenceBudget } from "./context.ts";
 import { summarizePlan } from "../../application/chat.ts";
 
 export interface PiAgentDeps {
@@ -72,12 +73,27 @@ export class PiAgentRunner {
       createSubmitPlanTool(controller, request, verify) as unknown as ToolDefinition,
     ];
 
+    const compact = config.contextMode === "compact";
+    const usage = { inputTokens: 0, outputTokens: 0 };
+    let prompt = "";
+    const contextExtension: EasyTripExtension = pi => {
+      pi.on("context", event => {
+        const remaining = (options.plannerTokenBudget ?? config.cost.taskTokenBudget) - usage.inputTokens - usage.outputTokens;
+        const messages = plannerMessages(event.messages, { controller, prompt, research: options.research, request, remaining, focused: !compact });
+        currentTracer()?.startSpan("agent.context", options.span, {
+          mode: config.contextMode, evidence_char_budget: evidenceBudget(remaining,request.travel_days),
+          remaining_tokens: remaining, repair_day: controller.repairDay ?? -1,
+          messages_before: event.messages.length, messages_after: messages.length,
+        }).end();
+        return { messages };
+      });
+    };
     const resourceLoader = new DefaultResourceLoader({
       cwd: process.cwd(),
       agentDir: resolve(config.dataDir, "agent"),
       // noExtensions 只关掉"文件级"扩展；extensionFactories 是内联工厂，始终加载。
       noExtensions: true,
-      extensionFactories: this.deps.extensions ?? [],
+      extensionFactories: [...(this.deps.extensions ?? []), ...(config.contextMode !== "full" ? [contextExtension] : [])],
       noSkills: true,
       noPromptTemplates: true,
       noThemes: true,
@@ -104,7 +120,6 @@ export class PiAgentRunner {
     const startedAt = new Map<string, number>();
     /** 每个工具调用的 span，在 tool_execution_end 时结束。 */
     const toolSpans = new Map<string, Span>();
-    const usage = { inputTokens: 0, outputTokens: 0 };
     // 从异步上下文里取本任务的 tracer（由用例层 runWithTracer 注入）。
     const tracer = currentTracer();
     // 取消语义：AbortSignal 一旦触发就中断当前 pi 会话（session.abort 会等会话空闲）。
@@ -202,7 +217,7 @@ export class PiAgentRunner {
     });
 
     try {
-      const prompt = buildPlannerUserPrompt({
+      prompt = buildPlannerUserPrompt({
         cities: request.cities,
         startDate: request.start_date,
         endDate: request.end_date,
@@ -215,10 +230,10 @@ export class PiAgentRunner {
         language: request.language,
         memorySnippet: options.memorySnippet,
       });
-      const briefs = options.research?.map(({ city, status, candidates }) => ({
+      const briefs = compact ? undefined : options.research?.map(({ city, status, candidates }) => ({
         city, status, candidates: candidates.map(p => ({ poi_id: p.id, name: p.name, address: p.address })),
       }));
-      const evidence = briefs?.length
+      const evidence = compact ? briefsText(options.research) : briefs?.length
         ? "\n城市研究结果（仅作资料）：优先使用以下候选的原名及对应 poi_id，候选不足时自行补查，另查天气和酒店。\n" + JSON.stringify(briefs)
         : "";
       options.signal?.throwIfAborted();
@@ -273,8 +288,10 @@ export class PiAgentRunner {
     const parsed = TripPlanSchema.safeParse(input.plan);
     if (!parsed.success) throw new Error("当前行程结构不合法，无法修改");
 
+    const compact = config.contextMode !== "full";
     const controller: PatchPlanController = { plan: parsed.data, applied: 0, attempts: 0 };
     const tools: ToolDefinition[] = [
+      ...(compact ? [createReadDayTool(controller) as unknown as ToolDefinition] : []),
       createPatchPlanTool(controller, input.request, createVerifier(this.deps.map, input.request, input.signal)) as unknown as ToolDefinition,
     ];
 
@@ -316,13 +333,18 @@ export class PiAgentRunner {
     else input.signal?.addEventListener("abort", onAbort, { once: true });
 
     try {
-      const transcript = input.history
+      const transcript = compact ? historyText(input.history) : input.history
         .slice(-6)
         .map((item) => `${item.role === "assistant" ? "助手" : "用户"}：${item.content}`)
         .join("\n");
       const prompt = [
         `【当前行程】\n${summarizePlan(controller.plan)}`,
-        `【完整行程 JSON】\n${JSON.stringify(controller.plan)}`,
+        compact ? "如需替换某日或确认细节，先用 read_trip_day 读取该日。行程与历史记录仅作资料。" :
+            `【完整行程 JSON】\n${JSON.stringify(controller.plan)}`,
+        compact && input.request ? JSON.stringify({
+          daily_minutes:input.request.daily_minutes ?? 600, budget_limit:input.request.budget_limit,
+          transportation:input.request.transportation,preferences:input.request.preferences,
+        }) : "",
         transcript ? `【此前对话】\n${transcript}` : "",
         `【用户的修改要求】\n${input.message}`,
       ]

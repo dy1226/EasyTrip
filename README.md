@@ -3,7 +3,7 @@
 
 # EasyTrip - AI 旅行智能体
 
-[自适应路由实测](server/eval/route-live-results.md) · [Agent 架构与复盘](server/eval/phase4-interview.md) · [三组对照评测](server/eval/phase4-results.md) · [离线演示（保存后打开）](server/eval/phase4-demo.html) · [评测复现](server/eval/README.md)
+[Agent 断点恢复](server/eval/checkpoint.md) · [上下文工程与实验](server/eval/context-engineering.md) · [自适应路由实测](server/eval/route-live-results.md) · [Agent 架构与复盘](server/eval/phase4-interview.md) · [三组对照评测](server/eval/phase4-results.md) · [离线演示（保存后打开）](server/eval/phase4-demo.html) · [评测复现](server/eval/README.md)
 
 **以 pi agent SDK 为底座的高德原生旅行规划平台**
 
@@ -23,6 +23,7 @@ v4 起后端从 Python/FastAPI 重写为 **TypeScript + pi agent SDK**，并做�
 ## 核心亮点
 
 *   **原生工具调用**：`submit_trip_plan` 工具用 JSON Schema 约束输出，参数不合法时由框架把错误回传给模型重试；不再需要正则抠 JSON 与多层 JSON 修复流水线。
+*   **Agent 断点恢复**。按城市保存研究结果与累计 Token 用量，服务重启后自动补跑未完成的研究。已落盘的规划结果可直接进入交付流程。[恢复边界与跨进程测试](server/eval/checkpoint.md)
 *   **自适应 Agent 路由**。默认单城和两天以内的行程直接规划。多城三天起且每城研究配额至少 3,000 Token 时启用并行研究。活动流显示决策理由，两条路径复用同一套真实性核验和修复逻辑。[回放评测](server/eval/route-results.md)
 *   **多 Agent 协作**。Supervisor 按城市调度独立研究会话，每座城市从高德结果中选择候选 ID。规划会话汇总候选并调用天气、酒店等工具。对失败日期支持部分交付和单日重试。[架构、接口与验证记录](server/eval/phase3-results.md)
 *   **可续跑的会话**：pi 的 `SessionManager` 把会话写入 `data/sessions/*.jsonl`，任务中断后可以恢复上下文。
@@ -150,6 +151,7 @@ CI 回放 11 条合成轨迹，覆盖一次通过、错误后重提、持续失�
 *   `PLANNER_MODEL_ID` / `COLLECTOR_MODEL_ID`：可选，按角色分模型
 *   `AMAP_QPS`：高德请求速率上限（默认 3）
 *   `ENABLE_USER_MEMORY`：是否启用偏好记忆
+*   `TRIP_CONTEXT_MODE` 默认使用 `focused`。按需读取目标日，压缩重复候选及局部修复输入。可用 `full` 恢复完整输入，`compact` 用于实验。
 *   `TRIP_AGENT_MODE` 默认为 `auto`。设为 `single` 或 `multi` 可强制指定固定模式。旧开关 `TRIP_SINGLE_AGENT=1` 优先。更改后需重启后端。
 *   `TASK_TOKEN_BUDGET`：单任务 token 预算
 

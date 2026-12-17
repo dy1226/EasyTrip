@@ -14,6 +14,7 @@ import { createLogger, SystemClock } from "./adapters/system.ts";
 import { AmapRestClient } from "./adapters/amap/amap-rest.ts";
 import { AmapMcpServer } from "./adapters/amap/amap-mcp.ts";
 import { AmapPoiSearchProvider, BrowserSearchProvider } from "./adapters/browser/browser-search.ts";
+import { FileCheckpoints } from "./adapters/persistence/checkpoints.ts";
 import { JsonlTaskRepository } from "./adapters/persistence/task-repository.ts";
 import { SqliteCacheStore, SqliteConversationStore, SqliteMemoryStore } from "./adapters/persistence/sqlite-stores.ts";
 import { InMemoryConversationStore } from "./adapters/persistence/in-memory-conversation-store.ts";
@@ -56,7 +57,7 @@ export async function createApp(
   await conversations.init();
 
   const tasks = new JsonlTaskRepository(config);
-  if (!overrides.skipTaskReconciliation) await tasks.reconcileOnStartup();
+  const checkpoints = new FileCheckpoints(config.dataDir);
 
   const map = new AmapRestClient(config, clock, logger);
   const content = new BrowserSearchProvider({ enabled: false }, logger);
@@ -76,6 +77,7 @@ export async function createApp(
       "hotel_agent",
       "submit_trip_plan",
       "patch_trip_plan",
+      "read_trip_day",
       ...mcpTools.map((tool) => tool.name),
     ],
     rateLimits: { attraction_agent: config.amap.qps, weather_agent: config.amap.qps, hotel_agent: config.amap.qps },
@@ -97,6 +99,7 @@ export async function createApp(
 
   const hub = new WsHub();
   const planTrip = new PlanTripUseCase({
+    checkpoints,
     tasks,
     agent,
     memory,
@@ -143,12 +146,17 @@ export async function createApp(
     },
   });
 
+  if (!overrides.skipTaskReconciliation) app.addHook("onListen", async () => {
+    void planTrip.resumeOnStartup().catch(err => logger.error("[checkpoint] 恢复失败", err));
+  });
+
   return {
     config,
     app,
     agent,
     mcp,
     async close() {
+      planTrip.pauseForShutdown();
       await agent.dispose();
       await mcp.close();
       await app.close();

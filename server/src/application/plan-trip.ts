@@ -6,7 +6,8 @@
  *   queued -> running(initializing|collecting|planning|validating) -> completed | failed | cancelled
  */
 
-import type { AgentRunner, MemoryStore, Span, TaskRepository, Tracer } from "../ports/index.ts";
+import { initialState, validateResume, type Checkpoint, type CheckpointStore } from "./checkpoint.ts";
+import type { AgentRunner, AgentRunnerOptions, MemoryStore, Span, TaskRepository, Tracer } from "../ports/index.ts";
 import type { Activity, TaskEvent, TripPlan, TripRequest } from "../contracts/index.ts";
 import type { MemoryManager } from "./memory-manager.ts";
 import { mergeDay, retryContext, retryRequest, type PartialPlan } from "./partial-plan.ts";
@@ -18,6 +19,7 @@ export type EventSink = (event: TaskEvent) => void;
 
 export interface PlanTripDeps {
   tasks: TaskRepository;
+  checkpoints?: CheckpointStore;
   agent: AgentRunner;
   memory: MemoryManager;
   /** 广播函数：WebSocket hub 注入。 */
@@ -28,9 +30,58 @@ export interface PlanTripDeps {
   tracerFactory?: (taskId: string) => Tracer;
 }
 
-const inflight = new Map<string, AbortController>();
+const shutdown = Symbol("shutdown");
 
 export class PlanTripUseCase {
+  private readonly inflight = new Map<string, AbortController>();
+  private stopping = false;
+  private recovery?: Promise<void>;
+
+  pauseForShutdown() {
+    this.stopping = true;
+    for (const controller of this.inflight.values()) controller.abort(shutdown);
+  }
+
+  resumeOnStartup() {
+    return this.recovery ??= this.resumePending();
+  }
+
+  private async resumePending() {
+    const { tasks, checkpoints } = this.deps;
+    if (!checkpoints) return;
+    // 串行恢复，避免重启时所有历史任务同时请求模型。
+    for (const record of await tasks.list(Number.MAX_SAFE_INTEGER)) {
+      if (this.stopping) return;
+      const id = record.taskId;
+      if (this.inflight.has(id)) continue;
+      if (record.status !== "queued" && record.status !== "running") {
+        this.clearCheckpoint(id);
+        continue;
+      }
+      let state: Checkpoint | undefined;
+      try {
+        state = checkpoints.load(id);
+        if (!state) throw Error("缺少检查点，请重新规划");
+        const request = normalizeTripRequest(record.requestPayload);
+        validateResume(state,id,request);
+        if (validateTripRequest(request).length) throw Error("原始请求已失效");
+        state.resumes++;
+        checkpoints.save(id,state);
+        await this.execute(id,request,state);
+      } catch (error) {
+        const message = error instanceof Error && /^(检查点|缺少检查点|已达到|原始请求)/.test(error.message)
+          ? "无法自动恢复：" + error.message : "无法自动恢复，请检查任务记录和存储状态";
+        await tasks.append(id,{ status:"failed",stage:"failed",progress:100,message,error:message,usage:state?.usage });
+        this.clearCheckpoint(id);
+      }
+    }
+  }
+
+  private clearCheckpoint(id:string) {
+    try { this.deps.checkpoints?.clear(id); }
+    catch { console.warn("[checkpoint] 清理失败",id); }
+  }
+
   constructor(private readonly deps: PlanTripDeps) {}
 
   /** 提交任务：校验请求、落盘、后台执行，立即返回 taskId。 */
@@ -42,40 +93,52 @@ export class PlanTripUseCase {
     }
 
     const taskId = crypto.randomUUID();
+    const state = initialState(taskId,request);
+    this.deps.checkpoints?.save(taskId,state);
     await this.deps.tasks.create(taskId, request);
     // 异步执行：不阻塞 HTTP 响应。
-    void this.execute(taskId, request).catch((error) => {
+    void this.execute(taskId, request, state).catch((error) => {
       console.error(`[plan-trip] 任务 ${taskId} 未捕获异常`, error);
     });
     return { taskId, request };
   }
 
   /** 后台执行任务。 */
-  async execute(taskId: string, request: TripRequest): Promise<void> {
-    const { tasks, agent, memory, publish, tracerFactory } = this.deps;
+  async execute(taskId: string, request: TripRequest, state = initialState(taskId,request)): Promise<void> {
+    if (this.stopping || this.inflight.has(taskId)) return;
+    const { tracerFactory } = this.deps;
     const controller = new AbortController();
-    inflight.set(taskId, controller);
+    this.inflight.set(taskId, controller);
     // 累计 token 用量：成功、失败、取消的事件都带上，便于成本核算。
-    const usage = { inputTokens: 0, outputTokens: 0 };
+    const usage = state.usage;
     const tracer = tracerFactory?.(taskId);
     const taskSpan = tracer?.startSpan("task.execute", undefined, { task_id: taskId });
     // 把本任务的 tracer 放进异步上下文：共享适配器（高德、工具）里 currentTracer() 即可拿到。
-    const runBody = () => this.executeBody(taskId, request, { controller, usage, taskSpan });
+    const runBody = () => this.executeBody(taskId, request, { controller, usage, taskSpan, state });
     return tracer ? runWithTracer(tracer, runBody) : runBody();
   }
 
   private async executeBody(
     taskId: string,
     request: TripRequest,
-    ctx: { controller: AbortController; usage: { inputTokens: number; outputTokens: number }; taskSpan?: Span },
+    ctx: { state: Checkpoint; controller: AbortController; usage: { inputTokens: number; outputTokens: number }; taskSpan?: Span },
   ): Promise<void> {
     const { tasks, agent, memory, publish } = this.deps;
-    const { controller, usage, taskSpan } = ctx;
+    const { controller, usage, taskSpan, state } = ctx;
+    taskSpan?.setAttribute("checkpoint.resumes", state.resumes);
+    taskSpan?.setAttribute("checkpoint.saved_cities", state.cities.length);
+    const save = () => {
+      if (controller.signal.aborted) return;
+      try { this.deps.checkpoints?.save(taskId,state); }
+      catch { controller.abort(new Error("无法保存检查点")); }
+    };
     const tracer = currentTracer();
 
+    let terminalSaved = false;
     const push = async (event: Omit<TaskEvent, "task_id" | "at"> & { at?: number }) => {
       const record = await tasks.append(taskId, event);
       if (!record) return;
+      terminalSaved = record.status !== "queued" && record.status !== "running";
       publish({
         task_id: taskId,
         status: record.status,
@@ -95,11 +158,12 @@ export class PlanTripUseCase {
         status: "running",
         stage: "initializing",
         progress: 10,
-        message: "正在初始化模型与工具...",
+        message: state.resumes ? `第 ${state.resumes} 次恢复，已保存 ${state.cities.length} 个城市的研究结果` : "正在初始化模型与工具...",
+        usage: {...usage},
       });
 
-      const memorySpan = tracer?.startSpan("memory.buildPromptSnippet", taskSpan, { user_id: request.user_id });
-      const memorySnippet = tracer && memorySpan
+      const memorySpan = state.result ? undefined : tracer?.startSpan("memory.buildPromptSnippet", taskSpan, { user_id: request.user_id });
+      const memorySnippet = state.result ? undefined : tracer && memorySpan
         ? await tracer.withSpan(memorySpan, () => memory.buildPromptSnippet(request.user_id))
         : await memory.buildPromptSnippet(request.user_id);
 
@@ -107,16 +171,23 @@ export class PlanTripUseCase {
         status: "running",
         stage: "collecting",
         progress: 20,
-        message: "正在并行搜集景点、天气与酒店信息...",
+        message: state.result ? "已恢复规划结果，正在复验..." : "正在搜集景点、天气与酒店信息...",
       });
 
-      let tokenTotal = 0;
+      let tokenTotal = usage.inputTokens + usage.outputTokens;
       const budget = this.deps.tokenBudget ?? Number.POSITIVE_INFINITY;
-      let overBudget = false;
+
       let planning = false;
 
       const agentSpan = tracer?.startSpan("agent.run", taskSpan, { task_id: taskId, language: request.language });
-      const runOptions = {
+      if (tokenTotal >= budget) throw Error("任务 Token 预算耗尽");
+      const runOptions: AgentRunnerOptions = {
+        priorUsage: {...usage},
+        completedCities: state.cities,
+        onCityReady: city => {
+          state.cities = [...state.cities.filter(c=>c.city!==city.city),structuredClone(city)];
+          save();
+        },
         request,
         taskId,
         memorySnippet,
@@ -126,8 +197,8 @@ export class PlanTripUseCase {
           usage.inputTokens += delta.inputTokens;
           usage.outputTokens += delta.outputTokens;
           tokenTotal += delta.inputTokens + delta.outputTokens;
-          if (!overBudget && tokenTotal > budget) {
-            overBudget = true;
+          save();
+          if (tokenTotal > budget) {
             controller.abort();
           }
         },
@@ -147,26 +218,14 @@ export class PlanTripUseCase {
         },
       };
 
-      const result = tracer && agentSpan
-        ? await tracer.withSpan(agentSpan, () => agent.run(runOptions))
-        : await agent.run(runOptions);
-
-      if (overBudget) {
-        await push({
-          status: "failed",
-          stage: "failed",
-          progress: 100,
-          message: `已超出单任务 token 预算（${budget}），任务已中止`,
-          error: `token 预算超限：已用约 ${tokenTotal}`,
-          usage,
-        });
-        return;
+      controller.signal.throwIfAborted();
+      const run = async () => state.result ? { ...state.result, text: "" } : agent.run(runOptions);
+      const result = tracer && agentSpan ? await tracer.withSpan(agentSpan, run) : await run();
+      if (!state.result && (result.plan || result.partial)) {
+        state.result = {plan:result.plan,partial:result.partial};
+        save();
       }
-
-      if (controller.signal.aborted) {
-        await push({ status: "cancelled", stage: "cancelled", progress: 100, message: "任务已取消", usage });
-        return;
-      }
+      controller.signal.throwIfAborted();
 
       await push({
         status: "running",
@@ -206,11 +265,12 @@ export class PlanTripUseCase {
         usage,
       });
     } catch (error) {
+      if (controller.signal.reason === shutdown || terminalSaved) return;
       if (usage.inputTokens + usage.outputTokens >= (this.deps.tokenBudget ?? Infinity)) {
         await push({ status: "failed", stage: "failed", progress: 100, message: "任务 Token 预算耗尽", error: "token 预算超限", usage });
         return;
       }
-      if (controller.signal.aborted) {
+      if (controller.signal.aborted && controller.signal.reason?.name === "AbortError") {
         await push({ status: "cancelled", stage: "cancelled", progress: 100, message: "任务已取消", usage });
         return;
       }
@@ -225,7 +285,8 @@ export class PlanTripUseCase {
         usage,
       });
     } finally {
-      inflight.delete(taskId);
+      if (terminalSaved) this.clearCheckpoint(taskId);
+      this.inflight.delete(taskId);
       taskSpan?.setAttribute("token_total", usage.inputTokens + usage.outputTokens);
       taskSpan?.end();
     }
@@ -251,7 +312,7 @@ export class PlanTripUseCase {
       const usage = { inputTokens: 0, outputTokens: 0 };
       const controller = new AbortController();
       const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(240_000)]);
-      inflight.set(taskId, controller);
+      this.inflight.set(taskId, controller);
       let data: PartialPlan | TripPlan;
       let reason = "";
       try {
@@ -278,7 +339,7 @@ export class PlanTripUseCase {
         preserved.recovery.failed.find(f => f.day_index === index)!.reason = reason;
         data = preserved;
       } finally {
-        inflight.delete(taskId);
+        this.inflight.delete(taskId);
       }
       const status = "recovery" in data ? "partial" : "completed";
       const event: TaskEvent = {
@@ -297,9 +358,11 @@ export class PlanTripUseCase {
   }
 
   cancel(taskId: string): boolean {
-    const controller = inflight.get(taskId);
+    const controller = this.inflight.get(taskId);
     if (!controller) return false;
     controller.abort();
+    // 用户明确取消后，即使终态事件尚未写入也不允许重启再执行。
+    this.clearCheckpoint(taskId);
     return true;
   }
 

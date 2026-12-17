@@ -1,5 +1,7 @@
 # EasyTrip Agent 评测
 
+[第六阶段断点恢复及故障测试](checkpoint.md) · [第五阶段上下文工程与复现实验](context-engineering.md) · [三组实测结果](phase5-results.md)
+
 在 server 目录使用 Node.js 22.19+。每个 cases 文件表示一个请求，文件名关联对应轨迹。
 
 | 命令 | 输入与输出 |

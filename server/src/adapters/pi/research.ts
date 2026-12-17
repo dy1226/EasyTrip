@@ -19,8 +19,10 @@ export function createResearcher(config: AppConfig, map: MapProvider): Researche
       const rows = await map.findPois?.(query, city);
       signal.throwIfAborted();
       const local = (rows ?? []).filter(p => [p.city, p.district].some(s => s.replace(/市$/, "") === city.replace(/市$/, "")));
+      const fresh = config.contextMode === "compact" ? local.filter(p=>!catalog.has(p.id)) : local;
       for (const p of local) catalog.set(p.id, p);
-      return JSON.stringify(local.map(p => [p.id, p.name, p.district, p.address]));
+      if (!fresh.length && local.length) return "无新增候选，请从此前返回的 ID 中选择。";
+      return JSON.stringify(fresh.map(p => [p.id, p.name, p.district, p.address]));
     };
     const initial = await search("风景名胜");
     const models = await createModelRuntime(config);

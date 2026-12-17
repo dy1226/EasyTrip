@@ -1,0 +1,817 @@
+{
+  "model": "deepseek-flash",
+  "dates": [
+    "2026-12-17"
+  ],
+  "fingerprint": "166e49e5bfbfca5a4f8c39610dc0ad88c4b05fb4f616a94d83a2481f73539da5",
+  "mapHash": "a8b606204613085b8476a270ba3b9bf52fb1b4f40c9562dcc2d87d6aecb0ce25",
+  "rows": [
+    {
+      "mode": "full",
+      "route": "single",
+      "hotels": 4,
+      "turns": 3,
+      "id": "multi-city-2d",
+      "ms": 21907,
+      "input": 2580,
+      "cached": 8192,
+      "output": 4508,
+      "research": 0,
+      "tokens": 15280,
+      "tools": 9,
+      "attempts": [
+        {
+          "turn": 3,
+          "errors": [],
+          "rejected": [],
+          "accepted": true
+        }
+      ],
+      "first": true,
+      "passed": true,
+      "complete": true,
+      "partial": false,
+      "retried": false,
+      "verified": 5,
+      "pois": 5,
+      "timed": 3,
+      "routes": 3,
+      "errors": []
+    },
+    {
+      "mode": "compact",
+      "route": "single",
+      "hotels": 8,
+      "turns": 6,
+      "id": "multi-city-2d",
+      "ms": 31140,
+      "input": 3595,
+      "cached": 20736,
+      "output": 6537,
+      "research": 0,
+      "tokens": 30868,
+      "tools": 14,
+      "attempts": [
+        {
+          "turn": 5,
+          "errors": [
+            "END_DATE",
+            "DAY_COUNT"
+          ],
+          "rejected": [
+            "END_DATE",
+            "DAY_COUNT"
+          ],
+          "accepted": false
+        },
+        {
+          "turn": 6,
+          "errors": [],
+          "rejected": [],
+          "accepted": true
+        }
+      ],
+      "first": false,
+      "passed": true,
+      "complete": true,
+      "partial": false,
+      "retried": true,
+      "verified": 5,
+      "pois": 5,
+      "timed": 3,
+      "routes": 3,
+      "errors": []
+    },
+    {
+      "mode": "focused",
+      "route": "single",
+      "hotels": 4,
+      "turns": 3,
+      "id": "multi-city-2d",
+      "ms": 19356,
+      "input": 1996,
+      "cached": 8064,
+      "output": 5132,
+      "research": 0,
+      "tokens": 15192,
+      "tools": 9,
+      "attempts": [
+        {
+          "turn": 3,
+          "errors": [],
+          "rejected": [],
+          "accepted": true
+        }
+      ],
+      "first": true,
+      "passed": true,
+      "complete": true,
+      "partial": false,
+      "retried": false,
+      "verified": 5,
+      "pois": 5,
+      "timed": 3,
+      "routes": 3,
+      "errors": []
+    },
+    {
+      "mode": "full",
+      "route": "multi",
+      "hotels": 2,
+      "turns": 4,
+      "id": "multi-city-3d",
+      "ms": 36194,
+      "input": 2499,
+      "cached": 5760,
+      "output": 9015,
+      "research": 4815,
+      "tokens": 17274,
+      "tools": 9,
+      "attempts": [
+        {
+          "turn": 4,
+          "errors": [],
+          "rejected": [],
+          "accepted": true
+        }
+      ],
+      "first": true,
+      "passed": true,
+      "complete": true,
+      "partial": false,
+      "retried": false,
+      "verified": 8,
+      "pois": 8,
+      "timed": 5,
+      "routes": 5,
+      "errors": []
+    },
+    {
+      "mode": "compact",
+      "route": "multi",
+      "hotels": 3,
+      "turns": 5,
+      "id": "multi-city-3d",
+      "ms": 32170,
+      "input": 4409,
+      "cached": 7936,
+      "output": 7906,
+      "research": 3367,
+      "tokens": 20251,
+      "tools": 9,
+      "attempts": [
+        {
+          "turn": 5,
+          "errors": [],
+          "rejected": [],
+          "accepted": true
+        }
+      ],
+      "first": true,
+      "passed": true,
+      "complete": true,
+      "partial": false,
+      "retried": false,
+      "verified": 8,
+      "pois": 8,
+      "timed": 5,
+      "routes": 5,
+      "errors": []
+    },
+    {
+      "mode": "focused",
+      "route": "multi",
+      "hotels": 2,
+      "turns": 4,
+      "id": "multi-city-3d",
+      "ms": 24077,
+      "input": 2228,
+      "cached": 5632,
+      "output": 6553,
+      "research": 3058,
+      "tokens": 14413,
+      "tools": 8,
+      "attempts": [
+        {
+          "turn": 4,
+          "errors": [],
+          "rejected": [],
+          "accepted": true
+        }
+      ],
+      "first": true,
+      "passed": true,
+      "complete": true,
+      "partial": false,
+      "retried": false,
+      "verified": 8,
+      "pois": 8,
+      "timed": 5,
+      "routes": 5,
+      "errors": []
+    },
+    {
+      "mode": "full",
+      "route": "single",
+      "hotels": 2,
+      "turns": 3,
+      "id": "single-city-1d-family",
+      "ms": 15076,
+      "input": 1649,
+      "cached": 7168,
+      "output": 2280,
+      "research": 0,
+      "tokens": 11097,
+      "tools": 5,
+      "attempts": [
+        {
+          "turn": 3,
+          "errors": [],
+          "rejected": [],
+          "accepted": true
+        }
+      ],
+      "first": true,
+      "passed": true,
+      "complete": true,
+      "partial": false,
+      "retried": false,
+      "verified": 2,
+      "pois": 2,
+      "timed": 1,
+      "routes": 1,
+      "errors": []
+    },
+    {
+      "mode": "compact",
+      "route": "single",
+      "hotels": 2,
+      "turns": 4,
+      "id": "single-city-1d-family",
+      "ms": 20815,
+      "input": 2304,
+      "cached": 10112,
+      "output": 4067,
+      "research": 0,
+      "tokens": 16483,
+      "tools": 6,
+      "attempts": [
+        {
+          "turn": 3,
+          "errors": [
+            "SCHEMA"
+          ],
+          "rejected": [
+            "TOOL_REJECTED"
+          ],
+          "accepted": false
+        },
+        {
+          "turn": 4,
+          "errors": [],
+          "rejected": [],
+          "accepted": true
+        }
+      ],
+      "first": false,
+      "passed": true,
+      "complete": true,
+      "partial": false,
+      "retried": true,
+      "verified": 3,
+      "pois": 3,
+      "timed": 2,
+      "routes": 2,
+      "errors": []
+    },
+    {
+      "mode": "focused",
+      "route": "single",
+      "hotels": 2,
+      "turns": 3,
+      "id": "single-city-1d-family",
+      "ms": 15713,
+      "input": 1330,
+      "cached": 7296,
+      "output": 3460,
+      "research": 0,
+      "tokens": 12086,
+      "tools": 5,
+      "attempts": [
+        {
+          "turn": 3,
+          "errors": [],
+          "rejected": [],
+          "accepted": true
+        }
+      ],
+      "first": true,
+      "passed": true,
+      "complete": true,
+      "partial": false,
+      "retried": false,
+      "verified": 3,
+      "pois": 3,
+      "timed": 2,
+      "routes": 2,
+      "errors": []
+    },
+    {
+      "mode": "full",
+      "route": "single",
+      "hotels": 1,
+      "turns": 2,
+      "id": "single-city-1d",
+      "ms": 10521,
+      "input": 1124,
+      "cached": 3712,
+      "output": 2826,
+      "research": 0,
+      "tokens": 7662,
+      "tools": 4,
+      "attempts": [
+        {
+          "turn": 2,
+          "errors": [],
+          "rejected": [],
+          "accepted": true
+        }
+      ],
+      "first": true,
+      "passed": true,
+      "complete": true,
+      "partial": false,
+      "retried": false,
+      "verified": 3,
+      "pois": 3,
+      "timed": 2,
+      "routes": 2,
+      "errors": []
+    },
+    {
+      "mode": "compact",
+      "route": "single",
+      "hotels": 2,
+      "turns": 3,
+      "id": "single-city-1d",
+      "ms": 10558,
+      "input": 1580,
+      "cached": 5888,
+      "output": 2559,
+      "research": 0,
+      "tokens": 10027,
+      "tools": 5,
+      "attempts": [
+        {
+          "turn": 3,
+          "errors": [],
+          "rejected": [],
+          "accepted": true
+        }
+      ],
+      "first": true,
+      "passed": true,
+      "complete": true,
+      "partial": false,
+      "retried": false,
+      "verified": 3,
+      "pois": 3,
+      "timed": 2,
+      "routes": 2,
+      "errors": []
+    },
+    {
+      "mode": "focused",
+      "route": "single",
+      "hotels": 2,
+      "turns": 3,
+      "id": "single-city-1d",
+      "ms": 15534,
+      "input": 1305,
+      "cached": 7168,
+      "output": 3066,
+      "research": 0,
+      "tokens": 11539,
+      "tools": 5,
+      "attempts": [
+        {
+          "turn": 3,
+          "errors": [],
+          "rejected": [],
+          "accepted": true
+        }
+      ],
+      "first": true,
+      "passed": true,
+      "complete": true,
+      "partial": false,
+      "retried": false,
+      "verified": 3,
+      "pois": 3,
+      "timed": 2,
+      "routes": 2,
+      "errors": []
+    },
+    {
+      "mode": "full",
+      "route": "single",
+      "hotels": 2,
+      "turns": 3,
+      "id": "single-city-2d",
+      "ms": 17766,
+      "input": 2301,
+      "cached": 6784,
+      "output": 3949,
+      "research": 0,
+      "tokens": 13034,
+      "tools": 6,
+      "attempts": [
+        {
+          "turn": 3,
+          "errors": [],
+          "rejected": [],
+          "accepted": true
+        }
+      ],
+      "first": true,
+      "passed": true,
+      "complete": false,
+      "partial": false,
+      "retried": false,
+      "verified": 6,
+      "pois": 6,
+      "timed": 3,
+      "routes": 4,
+      "errors": []
+    },
+    {
+      "mode": "compact",
+      "route": "single",
+      "hotels": 1,
+      "turns": 3,
+      "id": "single-city-2d",
+      "ms": 24558,
+      "input": 2199,
+      "cached": 6528,
+      "output": 3214,
+      "research": 0,
+      "tokens": 11941,
+      "tools": 6,
+      "attempts": [
+        {
+          "turn": 3,
+          "errors": [],
+          "rejected": [],
+          "accepted": true
+        }
+      ],
+      "first": true,
+      "passed": true,
+      "complete": false,
+      "partial": false,
+      "retried": false,
+      "verified": 5,
+      "pois": 5,
+      "timed": 2,
+      "routes": 3,
+      "errors": []
+    },
+    {
+      "mode": "focused",
+      "route": "single",
+      "hotels": 1,
+      "turns": 2,
+      "id": "single-city-2d",
+      "ms": 10099,
+      "input": 1289,
+      "cached": 3584,
+      "output": 2807,
+      "research": 0,
+      "tokens": 7680,
+      "tools": 4,
+      "attempts": [
+        {
+          "turn": 2,
+          "errors": [],
+          "rejected": [],
+          "accepted": true
+        }
+      ],
+      "first": true,
+      "passed": true,
+      "complete": false,
+      "partial": false,
+      "retried": false,
+      "verified": 5,
+      "pois": 6,
+      "timed": 1,
+      "routes": 4,
+      "errors": []
+    },
+    {
+      "mode": "full",
+      "route": "single",
+      "hotels": 2,
+      "turns": 3,
+      "id": "single-city-3d-rain",
+      "ms": 19486,
+      "input": 2124,
+      "cached": 6784,
+      "output": 5303,
+      "research": 0,
+      "tokens": 14211,
+      "tools": 6,
+      "attempts": [
+        {
+          "turn": 3,
+          "errors": [],
+          "rejected": [],
+          "accepted": true
+        }
+      ],
+      "first": true,
+      "passed": true,
+      "complete": false,
+      "partial": false,
+      "retried": false,
+      "verified": 8,
+      "pois": 8,
+      "timed": 2,
+      "routes": 5,
+      "errors": []
+    },
+    {
+      "mode": "compact",
+      "route": "single",
+      "hotels": 11,
+      "turns": 9,
+      "id": "single-city-3d-rain",
+      "ms": 37476,
+      "input": 7928,
+      "cached": 35840,
+      "output": 9690,
+      "research": 0,
+      "tokens": 53458,
+      "tools": 16,
+      "attempts": [
+        {
+          "turn": 8,
+          "errors": [
+            "DAY_INDEX",
+            "DATE_GAP",
+            "NO_ATTRACTION",
+            "NO_BREAKFAST",
+            "NO_LUNCH",
+            "NO_DINNER",
+            "END_DATE",
+            "DAY_COUNT"
+          ],
+          "rejected": [
+            "TOOL_REJECTED"
+          ],
+          "accepted": false
+        },
+        {
+          "turn": 9,
+          "errors": [],
+          "rejected": [],
+          "accepted": true
+        }
+      ],
+      "first": false,
+      "passed": true,
+      "complete": false,
+      "partial": false,
+      "retried": true,
+      "verified": 8,
+      "pois": 8,
+      "timed": 2,
+      "routes": 5,
+      "errors": []
+    },
+    {
+      "mode": "focused",
+      "route": "single",
+      "hotels": 2,
+      "turns": 3,
+      "id": "single-city-3d-rain",
+      "ms": 28934,
+      "input": 1810,
+      "cached": 6784,
+      "output": 6860,
+      "research": 0,
+      "tokens": 15454,
+      "tools": 6,
+      "attempts": [
+        {
+          "turn": 3,
+          "errors": [],
+          "rejected": [],
+          "accepted": true
+        }
+      ],
+      "first": true,
+      "passed": true,
+      "complete": false,
+      "partial": false,
+      "retried": false,
+      "verified": 8,
+      "pois": 8,
+      "timed": 3,
+      "routes": 5,
+      "errors": []
+    },
+    {
+      "mode": "full",
+      "route": "single",
+      "hotels": 2,
+      "turns": 3,
+      "id": "single-city-4d-budget",
+      "ms": 29429,
+      "input": 2826,
+      "cached": 6912,
+      "output": 8335,
+      "research": 0,
+      "tokens": 18073,
+      "tools": 7,
+      "attempts": [
+        {
+          "turn": 3,
+          "errors": [],
+          "rejected": [],
+          "accepted": true
+        }
+      ],
+      "first": true,
+      "passed": true,
+      "complete": false,
+      "partial": false,
+      "retried": false,
+      "verified": 8,
+      "pois": 11,
+      "timed": 4,
+      "routes": 7,
+      "errors": []
+    },
+    {
+      "mode": "compact",
+      "route": "single",
+      "hotels": 3,
+      "turns": 4,
+      "id": "single-city-4d-budget",
+      "ms": 29840,
+      "input": 3541,
+      "cached": 9344,
+      "output": 7641,
+      "research": 0,
+      "tokens": 20526,
+      "tools": 8,
+      "attempts": [
+        {
+          "turn": 4,
+          "errors": [],
+          "rejected": [],
+          "accepted": true
+        }
+      ],
+      "first": true,
+      "passed": true,
+      "complete": false,
+      "partial": false,
+      "retried": false,
+      "verified": 9,
+      "pois": 11,
+      "timed": 5,
+      "routes": 7,
+      "errors": []
+    },
+    {
+      "mode": "focused",
+      "route": "single",
+      "hotels": 2,
+      "turns": 3,
+      "id": "single-city-4d-budget",
+      "ms": 30841,
+      "input": 1871,
+      "cached": 7168,
+      "output": 8170,
+      "research": 0,
+      "tokens": 17209,
+      "tools": 6,
+      "attempts": [
+        {
+          "turn": 3,
+          "errors": [],
+          "rejected": [],
+          "accepted": true
+        }
+      ],
+      "first": true,
+      "passed": true,
+      "complete": false,
+      "partial": false,
+      "retried": false,
+      "verified": 8,
+      "pois": 8,
+      "timed": 3,
+      "routes": 4,
+      "errors": []
+    },
+    {
+      "mode": "full",
+      "route": "multi",
+      "hotels": 4,
+      "turns": 9,
+      "id": "three-city-5d",
+      "ms": 60468,
+      "input": 5859,
+      "cached": 17408,
+      "output": 12490,
+      "research": 10401,
+      "tokens": 35757,
+      "tools": 19,
+      "attempts": [
+        {
+          "turn": 9,
+          "errors": [],
+          "rejected": [],
+          "accepted": true
+        }
+      ],
+      "first": true,
+      "passed": true,
+      "complete": false,
+      "partial": false,
+      "retried": false,
+      "verified": 13,
+      "pois": 13,
+      "timed": 7,
+      "routes": 8,
+      "errors": []
+    },
+    {
+      "mode": "compact",
+      "route": "multi",
+      "hotels": 6,
+      "turns": 9,
+      "id": "three-city-5d",
+      "ms": 35404,
+      "input": 3962,
+      "cached": 12544,
+      "output": 9265,
+      "research": 9000,
+      "tokens": 25771,
+      "tools": 20,
+      "attempts": [
+        {
+          "turn": 9,
+          "errors": [],
+          "rejected": [],
+          "accepted": true
+        }
+      ],
+      "first": true,
+      "passed": true,
+      "complete": false,
+      "partial": false,
+      "retried": false,
+      "verified": 12,
+      "pois": 12,
+      "timed": 6,
+      "routes": 7,
+      "errors": []
+    },
+    {
+      "mode": "focused",
+      "route": "multi",
+      "hotels": 3,
+      "turns": 8,
+      "id": "three-city-5d",
+      "ms": 49335,
+      "input": 4500,
+      "cached": 13056,
+      "output": 14541,
+      "research": 13764,
+      "tokens": 32097,
+      "tools": 16,
+      "attempts": [
+        {
+          "turn": 8,
+          "errors": [],
+          "rejected": [],
+          "accepted": true
+        }
+      ],
+      "first": true,
+      "passed": true,
+      "complete": false,
+      "partial": false,
+      "retried": false,
+      "verified": 13,
+      "pois": 13,
+      "timed": 7,
+      "routes": 8,
+      "errors": []
+    }
+  ]
+}

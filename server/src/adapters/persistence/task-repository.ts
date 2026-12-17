@@ -46,6 +46,7 @@ type AppendInput = Omit<TaskEvent, "task_id" | "at"> & { at?: number };
 export class JsonlTaskRepository implements TaskRepository {
   private readonly tasks = new Map<string, TaskRecord>();
   private readonly dir: string;
+  private readonly missingNewline = new Set<string>();
   /** 每个任务已追加的事件数（用于决定何时写快照）。 */
   private readonly eventCounts = new Map<string, number>();
   /** 每 N 条事件写一次快照；重放从最近的快照开始。 */
@@ -88,7 +89,9 @@ export class JsonlTaskRepository implements TaskRepository {
     if (!existsSync(path)) return null;
 
     // 容错解析：单行损坏（例如进程在写入中途被杀）不应让整个任务不可读。
-    const lines = readFileSync(path, "utf8").split("\n").filter(Boolean);
+    const raw = readFileSync(path, "utf8");
+    if (raw && !raw.endsWith("\n")) this.missingNewline.add(taskId);
+    const lines = raw.split("\n").filter(Boolean);
     const events: TaskEvent[] = [];
     let skipped = 0;
     for (const line of lines) {
@@ -112,7 +115,9 @@ export class JsonlTaskRepository implements TaskRepository {
   }
 
   private appendLine(event: TaskEvent): void {
-    appendFileSync(this.filePath(event.task_id), `${JSON.stringify(event)}\n`, "utf8");
+    const prefix = this.missingNewline.has(event.task_id) ? "\n" : "";
+    appendFileSync(this.filePath(event.task_id), `${prefix}${JSON.stringify(event)}\n`, "utf8");
+    this.missingNewline.delete(event.task_id);
     this.eventCounts.set(event.task_id, (this.eventCounts.get(event.task_id) ?? 0) + 1);
   }
 
@@ -196,11 +201,7 @@ export class JsonlTaskRepository implements TaskRepository {
     return records.sort((a, b) => b.updatedAt - a.updatedAt);
   }
 
-  /**
-   * 与旧版 `_normalize_loaded_task` 对应：重启后未完成的任务无法恢复执行，
-   * 统一标记为失败，避免前端无限等待。pi 的会话文件保留了上下文，
-   * 后续可在此基础上做"手动续跑"。
-   */
+  /** 未配置检查点的旧调用方使用。正式启动由 PlanTripUseCase 负责恢复。 */
   async reconcileOnStartup(): Promise<number> {
     let count = 0;
     for (const record of await this.list(Number.MAX_SAFE_INTEGER)) {

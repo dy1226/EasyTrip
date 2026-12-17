@@ -45,6 +45,10 @@ export interface AgentRunResult {
 }
 
 export interface AgentRunnerOptions {
+  plannerTokenBudget?: number;
+  priorUsage?: Usage;
+  completedCities?: import("../application/supervisor.ts").CityResearch[];
+  onCityReady?: (city: import("../application/supervisor.ts").CityResearch) => void;
   request: unknown;
   taskId: string;
   memorySnippet?: string;

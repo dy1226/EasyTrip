@@ -56,11 +56,18 @@ async function main() {
   if (!s.openai_api_key || !s.vite_amap_web_key || new URL(s.openai_base_url).hostname !== "api.deepseek.com" ||
     [s.collector_model_id, s.planner_model_id].some(model => (model || s.openai_model) !== "deepseek-flash"))
     throw Error("本批次仅允许已配置的官方 deepseek-flash");
+  const focused = process.argv.includes("--focused");
+  const context = focused || process.argv.includes("--context");
+  if (context && process.env.EVAL_ROUND && process.env.EVAL_ROUND !== "1")
+    throw Error("上下文对照实验仅支持独立单轮批次");
+  if (context && (!process.env.EVAL_BATCH || process.argv.includes("--holdout")))
+    throw Error("上下文实验请指定独立 EVAL_BATCH，不可与 --holdout 混用");
   const holdout = process.argv.includes("--holdout");
   if (holdout && !process.env.EVAL_BATCH) throw Error("请为新请求指定独立的 EVAL_BATCH");
   const cases = holdout ? holdoutCases : benchmark;
-  const variants: readonly (Variant | "auto")[] = holdout ? ["multi", "auto"] : arms;
-  const Base = holdout ? PiAgentRunner : await loadOriginal();
+  type Arm = Variant | "auto" | "full" | "compact" | "focused";
+  const variants: readonly Arm[] = focused ? ["focused"] : context ? ["full","compact"] : holdout ? ["multi", "auto"] : arms;
+  const Base = context || holdout ? PiAgentRunner : await loadOriginal();
   const snapshot = read<Snapshot>(snapshotPath);
   const fingerprint = createHash("sha256").update(JSON.stringify(snapshot.cities)).digest("hex");
   if (!cases.every(c => c.request.cities.every(item => snapshot.cities[item.city]))) throw Error("地图快照不完整");
@@ -70,24 +77,26 @@ async function main() {
   if (![1, 2, 3].includes(round)) throw Error("轮次必须是 1、2 或 3");
   const tasks = cases.flatMap((item, i) => variants.map((_, j) => ({ item, variant: variants[(i + j + round - 1) % variants.length]! })));
   const dir = resolve(root, "runtime");
-  const run = async (item: typeof cases[number], variant: Variant | "auto") => {
+  const run = async (item: typeof cases[number], variant: Arm) => {
     const path = fileOf(item.id, variant);
     if (existsSync(path)) {
-      const prior = read<{ fingerprint: string; request: unknown }>(path);
+      const prior = read<{ fingerprint: string; request: unknown; contextMode?: string }>(path);
+      if (context && prior.contextMode !== variant) throw Error("上下文模式不一致，请更换批次");
       if (prior.fingerprint !== fingerprint || JSON.stringify(prior.request) !== JSON.stringify(item.request))
         throw Error("批次数据不一致，请更换 EVAL_BATCH");
       return;
     }
     const dataDir = resolve(dir, item.id, variant);
     mkdirSync(dataDir, { recursive: true });
-    const isolated = { ...config, dataDir };
+    const isolated: typeof config = { ...config, dataDir, contextMode: variant==="compact" || variant==="focused" ? variant : "full" };
+    const mode = context ? "auto" : variant;
     const Runner = variant === "original" ? Base : PiAgentRunner;
     const planner = new Runner({
       map, content: new AmapPoiSearchProvider(map), logger, clock, config: isolated,
       cache: { async get() { return null; }, async set() {} },
     });
-    const agent: AgentRunner = variant === "multi" || variant === "auto" ? new TripSupervisor(planner, createResearcher(isolated, map),
-      { mode: variant, concurrency: 3, timeoutMs: 45000, tokenBudget: 60000 }) : planner;
+    const agent: AgentRunner = mode === "multi" || mode === "auto" ? new TripSupervisor(planner, createResearcher(isolated, map),
+      { mode, concurrency: 3, timeoutMs: 45000, tokenBudget: 60000 }) : planner;
     const trace: Trace = { turns: [] };
     const stop = new AbortController();
     const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(240000)]);
@@ -111,7 +120,7 @@ async function main() {
       if (signal.aborted) trace.failure = stop.signal.aborted ? "BUDGET" : "TIMEOUT";
       await agent.dispose();
     }
-    save(path, { ...item, fingerprint, variant, round, model: "deepseek-flash", started, trace, activities, plan: result?.plan ?? null });
+    save(path, { ...item, fingerprint, variant: context ? "auto" : variant, contextMode: isolated.contextMode, round, model: "deepseek-flash", started, trace, activities, plan: result?.plan ?? null });
     console.log(item.id, variant, trace.failure ?? (result?.plan ? "ok" : result?.partial ? "partial" : "failed"), trace.duration_ms);
   };
   const worker = async () => {

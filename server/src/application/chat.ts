@@ -8,6 +8,7 @@
  *    返回值里带回修改后的计划。
  */
 
+import { historyText } from "../adapters/pi/context.ts";
 import type { TripRequest } from "../contracts/index.ts";
 import type { AppConfig } from "../config/index.ts";
 import type { ChatMessageRecord, ConversationStore, Logger } from "../ports/index.ts";
@@ -133,7 +134,7 @@ export function createChatUseCase(deps: ChatDeps) {
       const planText = summarizePlan(payload.plan);
       const system = planText ? `${CHAT_SYSTEM_PROMPT}\n\n【当前行程】\n${planText}` : CHAT_SYSTEM_PROMPT;
 
-      const transcript = history
+      const transcript = config.contextMode !== "full" ? historyText(history) : history
         .map((item) => `${item.role === "assistant" ? "助手" : "用户"}：${item.content}`)
         .join("\n");
       const userText = transcript ? `【此前对话】\n${transcript}\n\n【新问题】\n${payload.message}` : payload.message;

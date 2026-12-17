@@ -21,6 +21,8 @@
     "eval:experiment": "tsx eval/experiment.ts",
     "eval:repeat": "tsx eval/repeat.ts",
     "eval:route:report": "tsx eval/route-live-report.ts",
+    "eval:context:repair": "tsx eval/context-repair.ts",
+    "eval:context": "tsx eval/context-report.ts",
     "eval:route": "tsx eval/route-report.ts",
     "eval:report": "tsx eval/experiment-report.ts",
     "eval:check": "tsx scripts/check-eval-regression.ts",

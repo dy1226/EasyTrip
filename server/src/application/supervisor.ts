@@ -42,7 +42,9 @@ export class TripSupervisor implements AgentRunner {
     });
     const budget = new AbortController();
     const signal = options.signal ? AbortSignal.any([options.signal, budget.signal]) : budget.signal;
-    const usage = { inputTokens: 0, outputTokens: 0 };
+    const usage = { inputTokens: 0, outputTokens: 0, ...options.priorUsage };
+    if (usage.inputTokens + usage.outputTokens >= this.limits.tokenBudget)
+      throw Error("规划任务 Token 预算耗尽");
     const account: NonNullable<AgentRunnerOptions["onUsage"]> = delta => {
       usage.inputTokens += delta.inputTokens;
       usage.outputTokens += delta.outputTokens;
@@ -53,7 +55,14 @@ export class TripSupervisor implements AgentRunner {
     const briefs: CityResearch[] = route === "single" ? [] : [...cities].map(([city, days]) => ({
       city, days, status: "unavailable", candidates: [],
     }));
-    const queue = [...briefs];
+    const queue = briefs.filter(item => {
+      const saved = options.completedCities?.find(c => c.city === item.city && c.days === item.days && c.status === "ready");
+      if (!saved) return true;
+      Object.assign(item, structuredClone(saved));
+      options.onActivity?.({ id: crypto.randomUUID(), tool: "checkpoint_resume", at: Date.now(),
+        phase: "end", label: item.city + " · 复用已保存的研究结果", summary: "ready" });
+      return false;
+    });
     const worker = async () => {
       for (let item = queue.shift(); item; item = queue.shift()) {
         signal.throwIfAborted();
@@ -94,6 +103,7 @@ export class TripSupervisor implements AgentRunner {
           closed = true;
           span?.end({ status: child.aborted && signal.aborted ? "cancelled" : item.status, candidates: item.candidates.length, tokens: used });
           child.removeEventListener("abort", stop);
+          if (!signal.aborted && item.status === "ready") options.onCityReady?.(item);
           if (!signal.aborted) options.onActivity?.({
             ...activity, phase: "end", at: Date.now(), duration_ms: Date.now() - start,
             is_error: item.status !== "ready",
@@ -103,9 +113,12 @@ export class TripSupervisor implements AgentRunner {
         }
       }
     };
-    await Promise.all(Array.from({ length: Math.min(briefs.length, Math.max(1, this.limits.concurrency)) }, worker));
+    await Promise.all(Array.from({ length: Math.min(queue.length, Math.max(1, this.limits.concurrency)) }, worker));
     signal.throwIfAborted();
-    const result = await this.planner.run({ ...options, signal, research: briefs.length ? briefs : undefined, onUsage: account });
+    const result = await this.planner.run({
+      ...options, signal, research: briefs.length ? briefs : undefined, onUsage: account,
+      plannerTokenBudget: this.limits.tokenBudget - usage.inputTokens - usage.outputTokens,
+    });
     signal.throwIfAborted();
     return { ...result, usage };
   }
