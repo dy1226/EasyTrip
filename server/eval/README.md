@@ -1,4 +1,4 @@
-# TripStar Agent 评测
+# EasyTrip Agent 评测
 
 在 server 目录使用 Node.js 22.19+。每个 cases 文件表示一个请求，文件名关联对应轨迹。
 

@@ -80,7 +80,7 @@ export function render(report: ReturnType<typeof summarize>) {
   const mode = r.mode === "fixture" ? "合成回放，仅验证规则与统计，含预期失败样本" :
     r.mode === "live" ? "真实模型" : "真实模型历史轨迹回放";
   return [
-    "# TripStar Agent 评测", "", mode, "",
+    "# EasyTrip Agent 评测", "", mode, "",
     `首次通过 ${r.first}/${r.scored}（${r.first_pass_rate}%），最终通过 ${r.passed}/${r.scored}（${r.pass_rate}%）`,
     r.retried ? `跨轮修复成功 ${r.repaired}/${r.retried}（${r.repair_rate}%）` : "无跨轮修复样本",
     ...(r.partial ? [`部分交付 ${r.partial} 份，未计入最终通过`] : []),

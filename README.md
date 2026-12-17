@@ -1,4 +1,4 @@
-![](https://img.shields.io/badge/license-GPL--2.0-orange) ![](https://img.shields.io/badge/version-v4.0.0-green) ![](https://img.shields.io/badge/Docker-Build-blue?logo=docker) ![](https://img.shields.io/badge/node-22+-green.svg) ![](https://img.shields.io/badge/typescript-5.x-blue.svg) ![](https://img.shields.io/badge/pi-agent-SDK-purple.svg) ![](https://img.shields.io/badge/vue-3.x-brightgreen.svg) [![CI](https://github.com/1sdv/TripStar/actions/workflows/ci.yml/badge.svg)](https://github.com/1sdv/TripStar/actions/workflows/ci.yml)
+![](https://img.shields.io/badge/license-GPL--2.0-orange) ![](https://img.shields.io/badge/version-v4.0.0-green) ![](https://img.shields.io/badge/Docker-Build-blue?logo=docker) ![](https://img.shields.io/badge/node-22+-green.svg) ![](https://img.shields.io/badge/typescript-5.x-blue.svg) ![](https://img.shields.io/badge/pi-agent-SDK-purple.svg) ![](https://img.shields.io/badge/vue-3.x-brightgreen.svg) [![CI](https://github.com/dy1226/EasyTrip/actions/workflows/ci.yml/badge.svg)](https://github.com/dy1226/EasyTrip/actions/workflows/ci.yml)
 [🇨🇳 中文](README.md) | [🇺🇸 English](README_en.md) | [🇯🇵 日本語](README_ja.md)
 
 # EasyTrip - AI 旅行智能体
@@ -12,7 +12,7 @@
 
 ## 项目简介
 
-**EasyTrip (EasyTrip)** 是一个 AI 文旅智能体：输入城市、天数与偏好，由规划 agent 并行搜集景点、天气与酒店资料，再逐日排成可执行的时间轴行程。
+**EasyTrip** 是一个 AI 文旅智能体：输入城市、天数与偏好，由规划 agent 并行搜集景点、天气与酒店资料，再逐日排成可执行的时间轴行程。
 
 v4 起后端从 Python/FastAPI 重写为 **TypeScript + pi agent SDK**，并做了三处收缩与强化：
 

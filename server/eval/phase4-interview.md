@@ -1,10 +1,10 @@
-# TripStar · 行程核验与多 Agent 协作
+# EasyTrip · 行程核验与多 Agent 协作
 
 [离线演示](phase4-demo.html) · [对照报告](phase4-results.md) · [逐任务数据](phase4-results.json) · [单日恢复实测](phase3-results.md)
 
 ## 简历参考
 
-**TripStar 智能行程规划 · Agent 与后端开发**　TypeScript / Fastify / Pi Agent SDK / 高德地图
+**EasyTrip 智能行程规划 · Agent 与后端开发**　TypeScript / Fastify / Pi Agent SDK / 高德地图
 
 - 基于 Pi SDK 实现 Supervisor 按城市分发研究任务，最多并行 3 路独立会话。限制研究时间、工具补查次数和 Token 用量，研究失败时由 Planner 补查并完成统一排程。
 - 实现景点归属、日内路线耗时、日期及预算核验。将明确冲突反馈给模型，证据缺失时标记待确认。最多自动修复两次，支持保留有效日期、按天重试和版本冲突检测。

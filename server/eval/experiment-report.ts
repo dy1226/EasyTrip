@@ -55,7 +55,7 @@ const table = (heads:string[], cells:(string|number)[][])=>[heads, heads.map(()=
 const rate = (n:number,d:number)=> d ? n+"/"+d+" ("+(100*n/d).toFixed(1)+"%)" : "—";
 const secs = (n:number)=> (n/1000).toFixed(1);
 const text = [
-  "# TripStar · 第四阶段对照评测",
+  "# EasyTrip · 第四阶段对照评测",
   result.dates.join("、")+" · "+model+" · "+cases.length+" 种请求 × "+rounds+" 轮 × 3 组，共 "+rows.length+" 次运行。每轮轮换发起顺序。同一请求的重复观测不代表独立用户。",
   "## 哪些结果可以交付",
   table(["方案","完整返回","原始首稿","首次处理后","最终通过","约束通过¹","全证据通过²","重试后通过 / 重试","部分交付"],
