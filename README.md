@@ -34,6 +34,7 @@ flowchart TD
 | [局部修复与部分交付](server/eval/phase3-results.md) | 同一天的错误只重写当天，合并后重新验收整份行程。最多提交 3 次，仍有错误时可保留合格日期。单日重试使用版本校验和进程内互斥防止重复提交。 |
 | [多级缓存与并发控制](server/eval/map-load.md) | 研究、规划和核验共用高德 REST 查询缓存。进程内合并相同请求，跨实例通过 Redis 租约协调，并按凭证共享滑动窗口限额。 |
 | [上下文工程](server/eval/context-engineering.md) | 默认按规则折叠重复工具结果，超出预算再裁剪。局部修复时保留原始需求、目标日、相邻日期摘要和错误反馈，无需额外调用模型做摘要。 |
+| [用户隔离与模型费用治理](server/eval/accounts.md) | 登录会话绑定任务所有者，HTTP 和 WebSocket 共用权限校验。提交前预留 Token，完成后按用量结算。PostgreSQL 下把幂等建单、预留和投递记录放在同一事务中。 |
 | [断点恢复](server/eval/checkpoint.md) | 结合 JSONL 任务事件与磁盘 JSON 检查点，保存已完成的城市研究、累计 Token 用量和规划结果。服务重启后复用已保存的进度，适用于单实例独占数据目录。 |
 
 **核验范围**覆盖景点身份和同日相邻景点间的已知路程。预算根据明细重算，门票、住宿与交通价格仍为估算。餐厅和酒店之间的移动、实时余票、景点开放时间尚未纳入完整核验。
@@ -63,6 +64,8 @@ cp .env.example .env
 | `LLM_API_KEY`、`LLM_BASE_URL`、`LLM_MODEL_ID` | 模型服务与默认模型 |
 | `VITE_AMAP_WEB_KEY` | 后端高德地点、天气与路线查询 |
 | `VITE_AMAP_WEB_JS_KEY`、`VITE_AMAP_SECURITY_JS_CODE` | 前端地图展示 |
+
+默认启用账号登录，首次打开页面可注册普通账号。要使用设置页，请在首次启动前配置 `TRIP_ADMIN_PASSWORD` 初始化 `admin`，密码至少 12 位。公开部署前建议关闭自由注册、启用 HTTPS 并设置全站额度。旧匿名任务不会自动归入新账号。详见[权限和额度配置](server/eval/accounts.md)。
 
 ### Docker 部署
 

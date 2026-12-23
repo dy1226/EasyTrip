@@ -3,6 +3,8 @@
  * 所有依赖在这里实例化并注入用例；测试只需替换这里的实现。
  */
 
+import { Accounts } from "./adapters/persistence/accounts.ts";
+import { registerAuth } from "./adapters/web/auth.ts";
 import Fastify from "fastify";
 import { configuredTelemetry } from "./adapters/observability/telemetry.ts";
 import type { Checkpoint } from "./application/checkpoint.ts";
@@ -143,8 +145,14 @@ export async function createApp(
       ? undefined
       : new TaskRuntime(process.env.DATABASE_URL!, process.env.REDIS_URL!, shared, overrides.queueName);
   const tasks = runtime?.tasks ?? new JsonlTaskRepository(config);
+  const accounts = process.env.TRIP_AUTH_ENABLED === "false" ? undefined :
+    new Accounts(config.dataDir, shared.tokenBudget, runtime?.tasks.db);
+  await accounts?.init();
+  if (runtime) runtime.tasks.accounts = accounts;
+  else await accounts?.reconcile(tasks);
   const planTrip = new PlanTripUseCase({
     ...shared,
+    ledger: runtime ? undefined : accounts,
     tasks,
     enqueue: runtime?.tasks.enqueue.bind(runtime.tasks),
     checkpoints: runtime ? undefined : new FileCheckpoints(config.dataDir),
@@ -175,7 +183,9 @@ export async function createApp(
     logger.info(`[web] 托管前端静态资源: ${frontendDist}`);
   }
 
+  const watchSession = await registerAuth(app, accounts, tasks, config.corsOrigins);
   await registerRoutes(app, {
+    accounts, watchSession,
     config,
     tasks,
     planTrip,
@@ -211,6 +221,7 @@ export async function createApp(
       await mcp.close();
       redis?.disconnect();
       await app.close();
+      accounts?.close();
       await telemetry?.close();
     },
   };

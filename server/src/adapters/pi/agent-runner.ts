@@ -278,6 +278,7 @@ export class PiAgentRunner {
    * 由模型根据用户的一句话决定改哪一天、改什么。
    */
   async runChatPatch(input: {
+    onUsage?: (delta:{inputTokens:number;outputTokens:number})=>void;
     plan: unknown;
     message: string;
     history: Array<{ role: "user" | "assistant"; content: string }>;
@@ -320,9 +321,16 @@ export class PiAgentRunner {
       resourceLoader,
     });
 
-    let patchCalls = 0;
+    let patchCalls = 0, tokens = 0;
     const unsubscribe = session.subscribe(event => {
       if (event.type === "turn_end" && event.message.role === "assistant") {
+        const u = event.message.usage;
+        if (u) {
+          const inputTokens = u.input + (u.cacheRead ?? 0);
+          input.onUsage?.({inputTokens,outputTokens:u.output});
+          tokens += inputTokens + u.output;
+          if (tokens >= this.deps.config.cost.taskTokenBudget) void session.abort().catch(() => {});
+        }
         patchCalls += event.message.content.filter(c => c.type === "toolCall" && c.name === "patch_trip_plan").length;
         if (patchCalls >= 3 && !controller.applied) void session.abort().catch(() => {});
       }

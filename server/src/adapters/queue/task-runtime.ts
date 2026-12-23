@@ -75,13 +75,13 @@ export class TaskRuntime {
     );
   }
 
-  async retryDay(id: string, index: number, version: number, user: string, traceparent?:string) {
+  async retryDay(id: string, index: number, version: number, user: string, traceparent?:string, report?:(delta:{inputTokens:number;outputTokens:number})=>void) {
     const record = await this.tasks.get(id);
     if (!record || normalizeTripRequest(record.requestPayload).user_id !== user)
       throw new RetryError(404, "行程不存在");
     const claim = await this.tasks.claim(id, true);
     if (!claim) throw new RetryError(409, "该行程正在修复或已更新");
-    return this.withLease(id, claim.tasks, (plan) => plan.retryDay(id, index, version, user,traceparent));
+    return this.withLease(id, claim.tasks, (plan) => plan.retryDay(id, index, version, user,traceparent,report));
   }
 
   async run(id: string) {

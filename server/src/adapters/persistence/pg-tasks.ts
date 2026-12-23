@@ -1,3 +1,4 @@
+import { pgRun, type Accounts } from "./accounts.ts";
 import { Pool, type PoolClient } from "pg";
 import { isDeepStrictEqual } from "node:util";
 import type { TaskEvent, TripRequest } from "../../contracts/index.ts";
@@ -14,6 +15,7 @@ CREATE TABLE IF NOT EXISTS trip_tasks (
  checkpoint jsonb, lease uuid, expires timestamptz, runs int NOT NULL DEFAULT 0,
  UNIQUE(owner_id,idem)
 );
+CREATE INDEX IF NOT EXISTS trip_owner_recent ON trip_tasks(owner_id,updated_at DESC,id DESC);
 CREATE INDEX IF NOT EXISTS trip_recent ON trip_tasks(updated_at DESC,id DESC);
 CREATE TABLE IF NOT EXISTS trip_events (
  task_id text REFERENCES trip_tasks(id), seq bigint, event jsonb NOT NULL,
@@ -44,6 +46,7 @@ export class PgTasks implements TaskRepository {
   constructor(
     readonly db: Pool,
     private readonly token?: string,
+    public accounts?: Accounts,
   ) {}
 
   async init() {
@@ -78,6 +81,7 @@ export class PgTasks implements TaskRepository {
           throw new RetryError(409, "该幂等键已用于不同的旅行需求");
         return old.id as string;
       }
+      await this.accounts?.reserve(id, request.user_id, "plan", pgRun(c));
       await c.query("INSERT INTO trip_events VALUES ($1,1,$2)", [id, event]);
       await c.query("INSERT INTO trip_outbox(task_id) VALUES ($1)", [id]);
       return id;
@@ -91,7 +95,8 @@ export class PgTasks implements TaskRepository {
   async get(id: string): Promise<TaskRecord | null> {
     return (await this.db.query("SELECT record FROM trip_tasks WHERE id=$1", [id])).rows[0]?.record ?? null;
   }
-  async list(limit: number): Promise<TaskRecord[]> {
+  async list(limit: number, owner?: string): Promise<TaskRecord[]> {
+    if (owner) return (await this.db.query("SELECT record FROM trip_tasks WHERE owner_id=$1 ORDER BY updated_at DESC,id DESC LIMIT $2", [owner,limit])).rows.map(r=>r.record);
     const result = await this.db.query("SELECT record FROM trip_tasks ORDER BY updated_at DESC,id DESC LIMIT $1", [
       limit,
     ]);
@@ -141,7 +146,7 @@ export class PgTasks implements TaskRepository {
     if (!result.rowCount) return null;
     const row = result.rows[0];
     return {
-      tasks: new PgTasks(this.db, token),
+      tasks: new PgTasks(this.db, token, this.accounts),
       record: row.record as TaskRecord,
       state: row.checkpoint as Checkpoint | null,
       resuming: row.runs > 1,
@@ -197,6 +202,7 @@ export class PgTasks implements TaskRepository {
         [id, record],
       );
       await c.query("INSERT INTO trip_events VALUES ($1,$2,$3)", [id, updated.rows[0].seq, event]);
+      if (done) await this.accounts?.settle(id, record.usage, pgRun(c));
       if (done) await c.query("DELETE FROM trip_outbox WHERE task_id=$1", [id]);
       return record;
     });

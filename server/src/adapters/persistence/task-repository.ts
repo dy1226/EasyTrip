@@ -178,7 +178,7 @@ export class JsonlTaskRepository implements TaskRepository {
     };
   }
 
-  async list(limit: number): Promise<TaskRecord[]> {
+  async list(limit: number, owner?: string): Promise<TaskRecord[]> {
     const files = readdirSync(this.dir)
       .filter((name) => name.endsWith(".events.jsonl"))
       .map((name) => resolve(this.dir, name));
@@ -191,12 +191,13 @@ export class JsonlTaskRepository implements TaskRepository {
         return { taskId, updatedAt: snapshot?.record.updatedAt ?? mtime };
       })
       .sort((a, b) => b.updatedAt - a.updatedAt)
-      .slice(0, limit);
+      .slice(0, owner ? undefined : limit);
 
     const records: TaskRecord[] = [];
     for (const { taskId } of candidates) {
       const record = this.tasks.get(taskId) ?? this.replay(taskId);
-      if (record) records.push(record);
+      if (record && (!owner || (record.requestPayload as { user_id?: string })?.user_id === owner)) records.push(record);
+      if (records.length >= limit) break;
     }
     return records.sort((a, b) => b.updatedAt - a.updatedAt);
   }

@@ -21,6 +21,8 @@ export interface ChatDeps {
   conversations?: ConversationStore;
   /** 对话式补丁：存在时 mode="patch" 可用。 */
   patchPlan?: (input: {
+    onUsage?: ChatPayload["onUsage"];
+    signal?: AbortSignal;
     request?: TripRequest;
     plan: unknown;
     message: string;
@@ -29,6 +31,7 @@ export interface ChatDeps {
 }
 
 export interface ChatPayload {
+  onUsage?: (delta:{inputTokens:number;outputTokens:number})=>void;
   message: string;
   plan_id?: string;
   request?: TripRequest;
@@ -108,6 +111,8 @@ export function createChatUseCase(deps: ChatDeps) {
     if (payload.mode === "patch" && deps.patchPlan && payload.plan) {
       try {
         const { reply, plan } = await deps.patchPlan({
+          onUsage: payload.onUsage,
+          signal: AbortSignal.timeout(240_000),
           request: payload.request,
           plan: payload.plan,
           message: payload.message,
@@ -144,8 +149,12 @@ export function createChatUseCase(deps: ChatDeps) {
           systemPrompt: system,
           messages: [{ role: "user" as const, content: [{ type: "text" as const, text: userText }], timestamp: Date.now() }],
         },
-        { maxTokens: 2048 },
+        { maxTokens: 2048, signal: AbortSignal.timeout(240_000) },
       );
+      if(response.usage) payload.onUsage?.({
+        inputTokens: response.usage.input + (response.usage.cacheRead ?? 0),
+        outputTokens: response.usage.output,
+      });
       const text = response.content
         .filter((block) => block.type === "text")
         .map((block) => (block as { text: string }).text)

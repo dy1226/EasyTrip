@@ -18,7 +18,11 @@ import { HistoryItemSchema, TripRequestSchema } from "../../contracts/index.ts";
 import type { TaskRuntime } from "../queue/task-runtime.ts";
 
 import type { Telemetry } from "../observability/telemetry.ts";
+import { owner, type registerAuth } from "./auth.ts";
+import { QuotaError, type Accounts, type Usage } from "../persistence/accounts.ts";
 export interface RouteDeps {
+  accounts?:Accounts;
+  watchSession?:Awaited<ReturnType<typeof registerAuth>>;
   telemetry?:Telemetry;
   runtime?: TaskRuntime;
   config: AppConfig;
@@ -51,6 +55,7 @@ export async function registerRoutes(app: FastifyInstance, deps: RouteDeps): Pro
       deps.telemetry?.submitted(request,taskId);
       return reply.send({ success: true, message: "任务已提交", task_id: taskId });
     } catch (error) {
+      if (error instanceof QuotaError) return reply.code(429).send({success:false,message:error.message});
       if (error instanceof RetryError) return reply.code(error.status).send({success:false,message:error.message});
       if (error instanceof RequestValidationError) {
         return reply.code(400).send({ success: false, message: error.message, errors: error.errors });
@@ -82,7 +87,9 @@ export async function registerRoutes(app: FastifyInstance, deps: RouteDeps): Pro
     if (!body.success || !z.string().uuid().safeParse(request.params.taskId).success)
       return reply.code(400).send({ success: false, message: "无效的行程编号、日期或版本" });
     try {
-      return await (deps.runtime ?? deps.planTrip).retryDay(request.params.taskId, body.data.day_index, body.data.version, body.data.user_id,deps.telemetry?.parent(request));
+      const run = (report?:(delta:Usage)=>void) => (deps.runtime ?? deps.planTrip).retryDay(
+        request.params.taskId, body.data.day_index, body.data.version, body.data.user_id,deps.telemetry?.parent(request),report);
+      return await (deps.accounts ? deps.accounts.meter(body.data.user_id,"retry",run) : run());
     } catch (error) {
       if (error instanceof RetryError) return reply.code(error.status).send({ success: false, message: error.message });
       throw error;
@@ -90,7 +97,7 @@ export async function registerRoutes(app: FastifyInstance, deps: RouteDeps): Pro
   });
 
   app.get("/api/trip/history", async (_request, reply) => {
-    const records = await deps.tasks.list(100);
+    const records = await deps.tasks.list(100,owner(_request));
     const history = records
       .filter((record) => (record.status === "completed" || record.status === "partial") && record.result)
       .map((record) => {
@@ -122,6 +129,7 @@ export async function registerRoutes(app: FastifyInstance, deps: RouteDeps): Pro
   // WebSocket：快照先行 + 增量订阅。
   app.get<{ Params: { taskId: string } }>("/api/trip/ws/:taskId", { websocket: true }, async (socket, request) => {
     const taskId = request.params.taskId;
+    deps.watchSession?.(request,socket);
     const client = socket as unknown as { send(data: string): void; close(): void };
     if(deps.runtime) {
       // Read the cursor and snapshot together, then replay only committed events after it.
@@ -168,19 +176,21 @@ export async function registerRoutes(app: FastifyInstance, deps: RouteDeps): Pro
   // ---- 对话 ----
   app.post("/api/chat", async (request, reply) => {
     const body = (request.body ?? {}) as ChatPayload;
-    if (!body.message?.trim()) return reply.code(400).send({ success: false, message: "消息不能为空" });
-    let originalRequest;
+    if (typeof body.message!=="string" || !body.message.trim()) return reply.code(400).send({ success: false, message: "消息不能为空" });
+    if (body.message.length > 4096) return reply.code(400).send({success:false,message:"单条消息最多 4096 字符"});
+    let originalRequest: ChatPayload["request"];
     if (body.mode === "patch" && body.plan_id) {
       if (!z.string().uuid().safeParse(body.plan_id).success)
         return reply.code(400).send({ success: false, response: "行程编号无效" });
       const task = await deps.tasks.get(body.plan_id);
-      if (task?.status === "partial") return reply.code(409).send({ success: false, response: "请先修复失败日期" });
       const parsed = TripRequestSchema.safeParse(task?.requestPayload);
       if (!parsed.success || parsed.data.user_id !== (body.user_id ?? ""))
         return reply.code(404).send({ success: false, response: "无法取得原始行程请求" });
+      if (task?.status === "partial") return reply.code(409).send({ success: false, response: "请先修复失败日期" });
       originalRequest = parsed.data;
     }
-    const result = await deps.chat({
+    const run = (onUsage?:(delta:Usage)=>void) => deps.chat({
+      onUsage,
       request: originalRequest,
       message: body.message,
       plan: body.plan,
@@ -190,6 +200,8 @@ export async function registerRoutes(app: FastifyInstance, deps: RouteDeps): Pro
       conversation_id: body.conversation_id,
       mode: body.mode,
     });
+    const result = await (deps.accounts ?
+      deps.accounts.meter(owner(request)!,body.mode==="patch"?"patch":"chat",run) : run());
     return reply.send(result);
   });
 

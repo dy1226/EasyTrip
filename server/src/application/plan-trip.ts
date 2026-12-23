@@ -18,6 +18,10 @@ import { runWithTracer, currentTracer } from "../adapters/observability/context.
 export type EventSink = (event: TaskEvent) => void;
 
 export interface PlanTripDeps {
+  ledger?: {
+    reserve(id:string,user:string):Promise<void>;
+    settle(id:string,usage?:{inputTokens:number;outputTokens:number}):Promise<void>;
+  };
   tasks: TaskRepository;
   checkpoints?: CheckpointStore;
   enqueue?: (id: string, request: TripRequest, key?: string, traceparent?:string) => Promise<string>;
@@ -74,6 +78,7 @@ export class PlanTripUseCase {
         const message = error instanceof Error && /^(检查点|缺少检查点|已达到|原始请求)/.test(error.message)
           ? "无法自动恢复：" + error.message : "无法自动恢复，请检查任务记录和存储状态";
         await tasks.append(id,{ status:"failed",stage:"failed",progress:100,message,error:message,usage:state?.usage });
+        await this.deps.ledger?.settle(id, state?.usage);
         this.clearCheckpoint(id);
       }
     }
@@ -98,8 +103,15 @@ export class PlanTripUseCase {
     if (this.deps.enqueue) return { taskId: await this.deps.enqueue(taskId, request, key, traceparent), request };
     const state = initialState(taskId,request);
     if(traceparent) state.traceparent=traceparent;
-    this.deps.checkpoints?.save(taskId,state);
-    await this.deps.tasks.create(taskId, request);
+    await this.deps.ledger?.reserve(taskId,request.user_id);
+    try {
+      this.deps.checkpoints?.save(taskId,state);
+      await this.deps.tasks.create(taskId, request);
+    } catch (error) {
+      this.clearCheckpoint(taskId);
+      await this.deps.ledger?.settle(taskId);
+      throw error;
+    }
     // 异步执行：不阻塞 HTTP 响应。
     void this.execute(taskId, request, state).catch((error) => {
       console.error(`[plan-trip] 任务 ${taskId} 未捕获异常`, error);
@@ -162,6 +174,7 @@ export class PlanTripUseCase {
       const record = await tasks.append(taskId, event);
       if (!record) return;
       terminalSaved = record.status !== "queued" && record.status !== "running";
+      if(terminalSaved) await this.deps.ledger?.settle(taskId,usage);
       if(terminalSaved) taskSpan?.setAttribute("outcome",record.status);
       publish({
         task_id: taskId,
@@ -326,7 +339,7 @@ export class PlanTripUseCase {
   /** 同任务串行提交。先占用版本，再调用模型，避免重复点击造成重复计费。 */
   private readonly repairing = new Set<string>();
 
-  async retryDay(taskId: string, index: number, version: number, userId: string, traceparent?:string) {
+  async retryDay(taskId: string, index: number, version: number, userId: string, traceparent?:string, report?:(delta:{inputTokens:number;outputTokens:number})=>void) {
     if (this.repairing.has(taskId)) throw new RetryError(409, "该行程正在修复中");
     this.repairing.add(taskId);
     try {
@@ -356,6 +369,7 @@ export class PlanTripUseCase {
           taskId: `${taskId}-v${version}-d${index}`, request: single, signal,
           memorySnippet: retryContext(request, partial, index),
           onUsage: (delta:{inputTokens:number;outputTokens:number}) => {
+            report?.(delta);
             usage.inputTokens += delta.inputTokens;
             usage.outputTokens += delta.outputTokens;
             if (usage.inputTokens + usage.outputTokens >= (this.deps.tokenBudget ?? Infinity)) controller.abort();

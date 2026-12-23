@@ -101,7 +101,7 @@ export interface TaskRepository {
   append(taskId: string, event: Omit<TaskEvent, "task_id" | "at"> & { at?: number }): Promise<TaskRecord | null>;
   get(taskId: string): Promise<TaskRecord | null>;
   snapshot(taskId: string): Promise<TaskSnapshot | null>;
-  list(limit: number): Promise<TaskRecord[]>;
+  list(limit: number, owner?: string): Promise<TaskRecord[]>;
   /** 服务启动时把非终态任务标记为失败（后台协程已随进程消失）。 */
   reconcileOnStartup(): Promise<number>;
 }

@@ -66,7 +66,10 @@ export const setRuntimeMapJsKey = (value: string): string => {
   return normalized
 }
 
+let sessionUser = ''
+export const setSessionUser = (id: string) => { sessionUser = id }
 export const getOrCreateUserId = (): string => {
+  if (sessionUser) return sessionUser
   if (typeof window === 'undefined') return ''
   let uid = window.localStorage.getItem(USER_ID_STORAGE_KEY)
   if (!uid) {
@@ -81,8 +84,20 @@ export const getOrCreateUserId = (): string => {
 }
 
 const apiClient = axios.create({
+  withCredentials: true,
   timeout: 0,
   headers: { 'Content-Type': 'application/json' },
+})
+
+function usageChanged() {
+  if (sessionUser) window.dispatchEvent(new Event('usage-changed'))
+}
+apiClient.interceptors.response.use(response => {
+  if (response.config.method === 'post') usageChanged()
+  return response
+}, error => {
+  if (error.response?.status === 401 && sessionUser) window.dispatchEvent(new Event('session-expired'))
+  return Promise.reject(error)
 })
 
 apiClient.interceptors.request.use((config) => {
@@ -220,6 +235,7 @@ export function streamTask(taskId: string, handlers: PlanStreamHandlers): () => 
   socket.onmessage = (ev) => {
     try {
       const frame = JSON.parse(ev.data) as WsFrame
+      if (frame.type !== 'error' && ['completed', 'partial', 'failed', 'cancelled'].includes(frame.data.status)) usageChanged()
       if (frame.type === 'snapshot') {
         handlers.onSnapshot?.(frame.data)
         if ((frame.data.status === 'completed' || frame.data.status === 'partial') && frame.data.result) {

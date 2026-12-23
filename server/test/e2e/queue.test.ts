@@ -3,6 +3,8 @@ import { createServer } from "node:http";
 import { Telemetry } from "../../src/adapters/observability/telemetry.ts";
 import { createTracer } from "../../src/adapters/observability/tracer.ts";
 import type { Checkpoint } from "../../src/application/checkpoint.ts";
+import { Accounts } from "../../src/adapters/persistence/accounts.ts";
+import { PgTasks } from "../../src/adapters/persistence/pg-tasks.ts";
 import { Pool } from "pg";
 import { Queue } from "bullmq";
 import { promisify } from "node:util";
@@ -58,6 +60,24 @@ describe.skipIf(!pg || !redis)("PostgreSQL + Redis 队列集成", () => {
     await api?.close();
     await admin.query("DROP SCHEMA IF EXISTS " + name + " CASCADE");
     await admin.end();
+  });
+  it("跨连接并发预留、幂等建单和取消在同一事务内完成",async()=>{
+    const ledger=new Accounts(dir,400000,api.tasks.db);
+    await ledger.init();
+    const user=(await ledger.register("quota","test-password"))!;
+    const repo=new PgTasks(api.tasks.db,undefined,ledger);
+    const input={...request,user_id:user.id};
+    const ids=await Promise.all(Array.from({length:8},()=>repo.enqueue(crypto.randomUUID(),input,"single")));
+    expect(new Set(ids).size).toBe(1);
+    expect((await ledger.summary(user.id)).held).toBe(400000);
+    await Promise.allSettled(Array.from({length:8},()=>repo.enqueue(crypto.randomUUID(),input)));
+    const records=await repo.list(10,user.id);
+    expect(records).toHaveLength(3);
+    expect((await ledger.summary(user.id)).held).toBe(1200000);
+    const claim=await repo.claim(ids[0]!);
+    await claim!.tasks.append(ids[0]!,{status:"failed",stage:"failed",message:"test",progress:100,usage:{inputTokens:7,outputTokens:1}});
+    for(const record of records)await repo.cancel(record.taskId);
+    expect(await ledger.summary(user.id)).toMatchObject({held:0,used:8});
   });
   it("并发重复提交只创建一个任务，内容冲突返回409，取消后不再投递", async () => {
     const tasks = api.tasks;
@@ -174,6 +194,8 @@ describe.skipIf(!pg || !redis)("PostgreSQL + Redis 队列集成", () => {
   });
 
   it("API 幂等重试返回相同任务，WebSocket 收到异进程仓库事件", async () => {
+    worker.tasks.accounts = new Accounts(dir,400000,worker.tasks.db);
+    await worker.tasks.accounts.init();
     if (!started) await worker.start("worker", 1);
     const spans: { traceId: string; name: string; spanId: string; parentSpanId?: string }[] = [];
     const sink = createServer((req, res) => {
@@ -199,6 +221,7 @@ describe.skipIf(!pg || !redis)("PostgreSQL + Redis 队列集成", () => {
           env: {
             ...process.env,
             TRIP_ROLE: "api",
+            TRIP_AUTH_ENABLED: "true",
             DATABASE_URL: dbUrl,
             REDIS_URL: redis,
             OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: endpoint,

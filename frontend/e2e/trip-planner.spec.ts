@@ -119,6 +119,7 @@ test.describe('偏好记忆', () => {
       { memoryId: 'm1', content: '喜欢自然风光', source: 'trip', weight: 6, createTime: 1, lastAccessTime: 1 },
       { memoryId: 'm2', content: '偏好经济型酒店', source: 'trip', weight: 3, createTime: 1, lastAccessTime: 1 },
     ]
+    await page.route("**/api/auth/me", route => route.fulfill({ json: { enabled: false } }))
     await page.route(/\/api\/memory(\/.*)?(\?.*)?$/, async (route) => {
       if (route.request().method() === 'DELETE') {
         const url = route.request().url()

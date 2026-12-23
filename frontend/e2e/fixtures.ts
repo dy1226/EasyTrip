@@ -85,6 +85,7 @@ interface BackendOptions {
 export async function mockBackend(page: Page, options: BackendOptions = {}) {
   const { outcome = 'completed', history = [], memory = [], chatReply = '第三天晚上可以去河坊街吃夜宵。' } = options
   const submitted: unknown[] = []
+  await page.route('**/api/auth/me', route => route.fulfill(json({ enabled: false })))
 
   await page.route(/\/api\/trip\/history(\/.*)?$/, (route) =>
     route.fulfill(json({ success: true, data: route.request().url().endsWith('/history') ? history : plan })),

@@ -36,6 +36,7 @@
     "@earendil-works/pi-ai": "1.10.0",
     "@earendil-works/pi-coding-agent": "1.10.0",
     "@earendil-works/pi-mcp": "1.10.0",
+    "@fastify/cookie": "^11.1.6",
     "@fastify/cors": "^11.4.3",
     "@fastify/static": "^11.0.0",
     "@fastify/websocket": "^11.3.8",
@@ -56,9 +57,11 @@
   "devDependencies": {
     "@types/node": "^22.10.0",
     "@types/pg": "^8.23.1",
+    "@types/ws": "^8.18.2",
     "@vitest/coverage-v8": "^2.1.9",
     "tsx": "^4.23.16",
     "typescript": "^5.7.0",
-    "vitest": "^2.1.0"
+    "vitest": "^2.1.0",
+    "ws": "^8.23.4"
   }
 }
