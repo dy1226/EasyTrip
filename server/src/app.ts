@@ -4,6 +4,7 @@
  */
 
 import Fastify from "fastify";
+import { TaskRuntime } from "./adapters/queue/task-runtime.ts";
 import cors from "@fastify/cors";
 import websocket from "@fastify/websocket";
 import fastifyStatic from "@fastify/static";
@@ -16,7 +17,11 @@ import { AmapMcpServer } from "./adapters/amap/amap-mcp.ts";
 import { AmapPoiSearchProvider, BrowserSearchProvider } from "./adapters/browser/browser-search.ts";
 import { FileCheckpoints } from "./adapters/persistence/checkpoints.ts";
 import { JsonlTaskRepository } from "./adapters/persistence/task-repository.ts";
-import { SqliteCacheStore, SqliteConversationStore, SqliteMemoryStore } from "./adapters/persistence/sqlite-stores.ts";
+import {
+  SqliteCacheStore,
+  SqliteConversationStore,
+  SqliteMemoryStore,
+} from "./adapters/persistence/sqlite-stores.ts";
 import { InMemoryConversationStore } from "./adapters/persistence/in-memory-conversation-store.ts";
 import { MemoryManager, InMemoryStore } from "./application/memory-manager.ts";
 import { PlanTripUseCase } from "./application/plan-trip.ts";
@@ -40,14 +45,22 @@ export interface AppContext {
 }
 
 export async function createApp(
-  overrides: { skipTaskReconciliation?: boolean; config?: AppConfig; memoryStore?: MemoryStore; conversationStore?: ConversationStore } = {},
+  overrides: {
+    queueName?: string;
+    skipTaskReconciliation?: boolean;
+    config?: AppConfig;
+    memoryStore?: MemoryStore;
+    conversationStore?: ConversationStore;
+  } = {},
 ): Promise<AppContext> {
   const config = overrides.config ?? loadConfig();
   const logger = createLogger(config.logLevel);
   const clock = new SystemClock();
 
   const cache = new SqliteCacheStore(config);
-  const memoryStore = overrides.memoryStore ?? (process.env.NODE_ENV === "test" ? new InMemoryStore() : new SqliteMemoryStore(config));
+  const memoryStore =
+    overrides.memoryStore ??
+    (process.env.NODE_ENV === "test" ? new InMemoryStore() : new SqliteMemoryStore(config));
   await memoryStore.init();
   const memory = new MemoryManager(memoryStore, config, clock, logger);
 
@@ -56,8 +69,10 @@ export async function createApp(
     (process.env.NODE_ENV === "test" ? new InMemoryConversationStore() : new SqliteConversationStore(config));
   await conversations.init();
 
-  const tasks = new JsonlTaskRepository(config);
-  const checkpoints = new FileCheckpoints(config.dataDir);
+  const role = process.env.TRIP_ROLE ?? "local";
+  if (!["local", "api", "worker"].includes(role)) throw Error("TRIP_ROLE 应为 local、api 或 worker");
+  if (role !== "local" && (!process.env.DATABASE_URL || !process.env.REDIS_URL))
+    throw Error("队列模式必须配置 DATABASE_URL 和 REDIS_URL");
 
   const map = new AmapRestClient(config, clock, logger);
   const content = new BrowserSearchProvider({ enabled: false }, logger);
@@ -80,7 +95,11 @@ export async function createApp(
       "read_trip_day",
       ...mcpTools.map((tool) => tool.name),
     ],
-    rateLimits: { attraction_agent: config.amap.qps, weather_agent: config.amap.qps, hotel_agent: config.amap.qps },
+    rateLimits: {
+      attraction_agent: config.amap.qps,
+      weather_agent: config.amap.qps,
+      hotel_agent: config.amap.qps,
+    },
   });
   const planner = new PiAgentRunner({
     config,
@@ -94,19 +113,31 @@ export async function createApp(
   });
 
   const agent = new TripSupervisor(planner, createResearcher(config, map), {
-    mode: config.agentMode, concurrency: 3, timeoutMs: 45_000, tokenBudget: config.cost.taskTokenBudget,
+    mode: config.agentMode,
+    concurrency: 3,
+    timeoutMs: 45_000,
+    tokenBudget: config.cost.taskTokenBudget,
   });
 
   const hub = new WsHub();
-  const planTrip = new PlanTripUseCase({
-    checkpoints,
-    tasks,
+  const shared = {
     agent,
     memory,
-    publish: (event) => hub.publish(event),
     tokenBudget: config.cost.taskTokenBudget,
-    tracerFactory: (taskId) =>
+    tracerFactory: (taskId: string) =>
       createTracer({ clock, logger, sink: createJsonlSink(resolve(config.dataDir, "traces", `${taskId}.jsonl`)) }),
+  };
+  const runtime =
+    role === "local"
+      ? undefined
+      : new TaskRuntime(process.env.DATABASE_URL!, process.env.REDIS_URL!, shared, overrides.queueName);
+  const tasks = runtime?.tasks ?? new JsonlTaskRepository(config);
+  const planTrip = new PlanTripUseCase({
+    ...shared,
+    tasks,
+    enqueue: runtime?.tasks.enqueue.bind(runtime.tasks),
+    checkpoints: runtime ? undefined : new FileCheckpoints(config.dataDir),
+    publish: (event) => hub.publish(event),
   });
   const chat = createChatUseCase({
     config,
@@ -136,6 +167,7 @@ export async function createApp(
     config,
     tasks,
     planTrip,
+    runtime,
     memory,
     hub,
     logger,
@@ -146,9 +178,12 @@ export async function createApp(
     },
   });
 
-  if (!overrides.skipTaskReconciliation) app.addHook("onListen", async () => {
-    void planTrip.resumeOnStartup().catch(err => logger.error("[checkpoint] 恢复失败", err));
-  });
+  if (runtime)
+    await runtime.start(role === "worker" ? "worker" : "api", Number(process.env.TRIP_WORKER_CONCURRENCY ?? 3));
+  if (!runtime && !overrides.skipTaskReconciliation)
+    app.addHook("onListen", async () => {
+      void planTrip.resumeOnStartup().catch((err) => logger.error("[checkpoint] 恢复失败", err));
+    });
 
   return {
     config,
@@ -157,6 +192,7 @@ export async function createApp(
     mcp,
     async close() {
       planTrip.pauseForShutdown();
+      await runtime?.close();
       await agent.dispose();
       await mcp.close();
       await app.close();

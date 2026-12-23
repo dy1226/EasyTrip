@@ -15,7 +15,10 @@ import type { WsHub } from "./ws-hub.ts";
 import type { Logger } from "../../ports/index.ts";
 import { HistoryItemSchema, TripRequestSchema } from "../../contracts/index.ts";
 
+import type { TaskRuntime } from "../queue/task-runtime.ts";
+
 export interface RouteDeps {
+  runtime?: TaskRuntime;
   config: AppConfig;
   tasks: TaskRepository;
   planTrip: PlanTripUseCase;
@@ -39,9 +42,13 @@ export async function registerRoutes(app: FastifyInstance, deps: RouteDeps): Pro
       if (!parsed.success) {
         return reply.code(400).send({ success: false, message: parsed.error.issues.map((i) => i.message).join("；") });
       }
-      const { taskId } = await deps.planTrip.submit(request.body);
+      const key=request.headers["idempotency-key"];
+      if(key!==undefined && (typeof key!=="string" || !/^[!-~]{1,128}$/.test(key)))
+        return reply.code(400).send({success:false,message:"幂等键须为 1 至 128 个可见 ASCII 字符"});
+      const { taskId } = await deps.planTrip.submit(request.body,key);
       return reply.send({ success: true, message: "任务已提交", task_id: taskId });
     } catch (error) {
+      if (error instanceof RetryError) return reply.code(error.status).send({success:false,message:error.message});
       if (error instanceof RequestValidationError) {
         return reply.code(400).send({ success: false, message: error.message, errors: error.errors });
       }
@@ -60,7 +67,7 @@ export async function registerRoutes(app: FastifyInstance, deps: RouteDeps): Pro
   });
 
   app.post<{ Params: { taskId: string } }>("/api/trip/cancel/:taskId", async (request) => {
-    const cancelled = deps.planTrip.cancel(request.params.taskId);
+    const cancelled = deps.runtime ? await deps.runtime.tasks.cancel(request.params.taskId) : deps.planTrip.cancel(request.params.taskId);
     return { success: cancelled, message: cancelled ? "已请求取消" : "任务不在执行中" };
   });
 
@@ -72,7 +79,7 @@ export async function registerRoutes(app: FastifyInstance, deps: RouteDeps): Pro
     if (!body.success || !z.string().uuid().safeParse(request.params.taskId).success)
       return reply.code(400).send({ success: false, message: "无效的行程编号、日期或版本" });
     try {
-      return await deps.planTrip.retryDay(request.params.taskId, body.data.day_index, body.data.version, body.data.user_id);
+      return await (deps.runtime ?? deps.planTrip).retryDay(request.params.taskId, body.data.day_index, body.data.version, body.data.user_id);
     } catch (error) {
       if (error instanceof RetryError) return reply.code(error.status).send({ success: false, message: error.message });
       throw error;
@@ -113,6 +120,36 @@ export async function registerRoutes(app: FastifyInstance, deps: RouteDeps): Pro
   app.get<{ Params: { taskId: string } }>("/api/trip/ws/:taskId", { websocket: true }, async (socket, request) => {
     const taskId = request.params.taskId;
     const client = socket as unknown as { send(data: string): void; close(): void };
+    if(deps.runtime) {
+      // Read the cursor and snapshot together, then replay only committed events after it.
+      const repo=deps.runtime.tasks;
+      let closed=false;
+      let timer:NodeJS.Timeout|undefined;
+      const stop=()=>{closed=true;clearTimeout(timer);};
+      socket.once("close",stop);
+      socket.once("error",stop);
+      let seq="0";
+      const poll=async()=>{
+        try {
+          if(seq==="0"){
+            const first=await repo.readSnapshot(taskId);
+            if(closed) return;
+            if(!first){client.close();return;}
+            deps.hub.sendSnapshot(client,first.snapshot);
+            seq=first.seq;
+          }
+          const rows=await repo.eventsAfter(taskId,seq);
+          if(closed) return;
+          for(const row of rows){
+            client.send(JSON.stringify({type:"event",data:row.event}));
+            seq=row.seq;
+          }
+          timer=setTimeout(poll,500);
+        } catch {stop(); client.close();}
+      };
+      await poll();
+      return;
+    }
     const snapshot = await deps.tasks.snapshot(taskId);
     if (!snapshot) {
       client.send(JSON.stringify({ type: "error", data: { message: "任务不存在" } }));

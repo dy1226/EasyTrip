@@ -20,6 +20,8 @@ export type EventSink = (event: TaskEvent) => void;
 export interface PlanTripDeps {
   tasks: TaskRepository;
   checkpoints?: CheckpointStore;
+  enqueue?: (id: string, request: TripRequest, key?: string) => Promise<string>;
+  persist?: (id: string, state: Checkpoint) => Promise<void>;
   agent: AgentRunner;
   memory: MemoryManager;
   /** 广播函数：WebSocket hub 注入。 */
@@ -85,7 +87,7 @@ export class PlanTripUseCase {
   constructor(private readonly deps: PlanTripDeps) {}
 
   /** 提交任务：校验请求、落盘、后台执行，立即返回 taskId。 */
-  async submit(rawRequest: unknown): Promise<{ taskId: string; request: TripRequest }> {
+  async submit(rawRequest: unknown, key?: string): Promise<{ taskId: string; request: TripRequest }> {
     const request = normalizeTripRequest(rawRequest);
     const errors = validateTripRequest(request);
     if (errors.length > 0) {
@@ -93,6 +95,7 @@ export class PlanTripUseCase {
     }
 
     const taskId = crypto.randomUUID();
+    if (this.deps.enqueue) return { taskId: await this.deps.enqueue(taskId, request, key), request };
     const state = initialState(taskId,request);
     this.deps.checkpoints?.save(taskId,state);
     await this.deps.tasks.create(taskId, request);
@@ -127,7 +130,20 @@ export class PlanTripUseCase {
     const { controller, usage, taskSpan, state } = ctx;
     taskSpan?.setAttribute("checkpoint.resumes", state.resumes);
     taskSpan?.setAttribute("checkpoint.saved_cities", state.cities.length);
+    // SDK callbacks are synchronous. Serialize durable writes and wait before committing a result.
+    let pending = Promise.resolve();
+    let failure: unknown;
+    const schedule = (write: () => Promise<unknown>) => {
+      pending = pending.then(async () => {
+        if (!failure) await write();
+      }).catch(error => { failure = error; controller.abort(error); });
+    };
     const save = () => {
+      if (this.deps.persist) {
+        const copy = structuredClone(state);
+        schedule(() => this.deps.persist!(taskId, copy));
+        return;
+      }
       if (controller.signal.aborted) return;
       try { this.deps.checkpoints?.save(taskId,state); }
       catch { controller.abort(new Error("无法保存检查点")); }
@@ -205,16 +221,17 @@ export class PlanTripUseCase {
         onEvent: (event: TaskEvent) => {
           if (event.stage !== "planning") return;
           planning = true;
-          void push({ status: "running", stage: "planning", progress: 50, message: "正在规划行程并核对资料…" });
+          schedule(() => push({ status: "running", stage: "planning", progress: 50, message: "正在规划行程并核对资料…" }));
         },
         onActivity: (activity: Activity) => {
-          void push({
+          const stage = planning ? "planning" : "collecting";
+          schedule(() => push({
             status: "running",
-            stage: planning ? "planning" : "collecting",
-            progress: planning ? 60 : 40,
+            stage,
+            progress: stage==="planning" ? 60 : 40,
             message: activity.phase === "start" ? `正在执行：${activity.label}` : `${activity.label} 完成`,
             activity,
-          });
+          }));
         },
       };
 
@@ -225,6 +242,7 @@ export class PlanTripUseCase {
         state.result = {plan:result.plan,partial:result.partial};
         save();
       }
+      await pending;
       controller.signal.throwIfAborted();
 
       await push({
@@ -265,6 +283,8 @@ export class PlanTripUseCase {
         usage,
       });
     } catch (error) {
+      await pending;
+      if (failure) throw failure;
       if (controller.signal.reason === shutdown || terminalSaved) return;
       if (usage.inputTokens + usage.outputTokens >= (this.deps.tokenBudget ?? Infinity)) {
         await push({ status: "failed", stage: "failed", progress: 100, message: "任务 Token 预算耗尽", error: "token 预算超限", usage });

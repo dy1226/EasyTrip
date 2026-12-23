@@ -1,3 +1,4 @@
+import { selectSuite } from "./suite.ts";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync, renameSync } from "node:fs";
 import { resolve } from "node:path";
 import { normalizeTripRequest } from "../src/contracts/index.ts";
@@ -41,7 +42,7 @@ async function capture() {
   mkdirSync(root, { recursive: true });
   const snapshot: Snapshot = existsSync(snapshotPath) ? read(snapshotPath) : { cities: {}, routes: {} };
   const map = liveMap(settings());
-  const requests = process.argv.includes("--holdout") ? (await import("./route-cases.ts")).holdoutCases : cases;
+  const requests = selectSuite(cases) ?? (process.argv.includes("--holdout") ? (await import("./route-cases.ts")).holdoutCases : cases);
   for (const { request } of requests) for (const { city } of request.cities) {
     if (snapshot.cities[city]) continue;
     snapshot.cities[city] = await collectCity(map, city, request);

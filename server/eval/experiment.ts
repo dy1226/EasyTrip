@@ -1,3 +1,4 @@
+import { selectSuite } from "./suite.ts";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -64,10 +65,11 @@ async function main() {
     throw Error("上下文实验请指定独立 EVAL_BATCH，不可与 --holdout 混用");
   const holdout = process.argv.includes("--holdout");
   if (holdout && !process.env.EVAL_BATCH) throw Error("请为新请求指定独立的 EVAL_BATCH");
-  const cases = holdout ? holdoutCases : benchmark;
+  const suite = selectSuite(benchmark);
+  const cases = suite ?? (holdout ? holdoutCases : benchmark);
   type Arm = Variant | "auto" | "full" | "compact" | "focused";
-  const variants: readonly Arm[] = focused ? ["focused"] : context ? ["full","compact"] : holdout ? ["multi", "auto"] : arms;
-  const Base = context || holdout ? PiAgentRunner : await loadOriginal();
+  const variants: readonly Arm[] = suite ? ["auto"] : focused ? ["focused"] : context ? ["full","compact"] : holdout ? ["multi", "auto"] : arms;
+  const Base = suite || context || holdout ? PiAgentRunner : await loadOriginal();
   const snapshot = read<Snapshot>(snapshotPath);
   const fingerprint = createHash("sha256").update(JSON.stringify(snapshot.cities)).digest("hex");
   if (!cases.every(c => c.request.cities.every(item => snapshot.cities[item.city]))) throw Error("地图快照不完整");
@@ -75,20 +77,23 @@ async function main() {
   const logger = createLogger("error"), clock = new SystemClock();
   const round = Number(process.env.EVAL_ROUND ?? 1);
   if (![1, 2, 3].includes(round)) throw Error("轮次必须是 1、2 或 3");
+  if (suite && round>2) throw Error("独立套件仅需两轮");
+  const key = (id:string)=>suite ? id+"-r"+round : id;
   const tasks = cases.flatMap((item, i) => variants.map((_, j) => ({ item, variant: variants[(i + j + round - 1) % variants.length]! })));
   const dir = resolve(root, "runtime");
   const run = async (item: typeof cases[number], variant: Arm) => {
-    const path = fileOf(item.id, variant);
+    const path = fileOf(key(item.id), variant);
     if (existsSync(path)) {
       const prior = read<{ fingerprint: string; request: unknown; contextMode?: string }>(path);
+      if (suite && prior.contextMode!=="focused") throw Error("套件上下文模式不一致");
       if (context && prior.contextMode !== variant) throw Error("上下文模式不一致，请更换批次");
       if (prior.fingerprint !== fingerprint || JSON.stringify(prior.request) !== JSON.stringify(item.request))
         throw Error("批次数据不一致，请更换 EVAL_BATCH");
       return;
     }
-    const dataDir = resolve(dir, item.id, variant);
+    const dataDir = resolve(dir, key(item.id), variant);
     mkdirSync(dataDir, { recursive: true });
-    const isolated: typeof config = { ...config, dataDir, contextMode: variant==="compact" || variant==="focused" ? variant : "full" };
+    const isolated: typeof config = { ...config, dataDir, contextMode: suite ? "focused" : variant==="compact" || variant==="focused" ? variant : "full" };
     const mode = context ? "auto" : variant;
     const Runner = variant === "original" ? Base : PiAgentRunner;
     const planner = new Runner({
@@ -129,7 +134,7 @@ async function main() {
   await Promise.all(Array.from({ length: 6 }, worker));
   // 原版未做在线路线核验。计时结束后补齐其路段，在同一快照上复核所有版本。
   for (const item of cases) for (const variant of variants) {
-    const saved = read<{plan: unknown; trace: Trace}>(fileOf(item.id, variant));
+    const saved = read<{plan: unknown; trace: Trace}>(fileOf(key(item.id), variant));
     const verify = createVerifier(map, item.request);
     for (const raw of [saved.plan, ...saved.trace.turns.flatMap(t => t.submissions.map(x => x.plan))]) {
       const parsed = TripPlanSchema.safeParse(raw);

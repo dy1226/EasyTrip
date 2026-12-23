@@ -23,8 +23,11 @@ const context = await createApp();
 const { app, config } = context;
 
 try {
-  await app.listen({ host: config.host, port: config.port });
-  console.log(`[easytrip] 服务已启动: http://${config.host}:${config.port}`);
+  if (process.env.TRIP_ROLE === "worker") console.log("[easytrip] 规划 Worker 已启动");
+  else {
+    await app.listen({ host: config.host, port: config.port });
+    console.log(`[easytrip] 服务已启动: http://${config.host}:${config.port}`);
+  }
 } catch (error) {
   console.error("[easytrip] 启动失败", error);
   await context.close();

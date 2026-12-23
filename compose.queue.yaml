@@ -1,0 +1,66 @@
+# docker compose -f compose.queue.yaml up --build -d
+x-app: &app
+  image: easytrip-queue:local
+  build:
+    context: .
+    args:
+      VITE_AMAP_WEB_JS_KEY: ${VITE_AMAP_WEB_JS_KEY:-}
+      VITE_AMAP_SECURITY_JS_CODE: ${VITE_AMAP_SECURITY_JS_CODE:-}
+  env_file: .env
+  volumes:
+    - queue_data:/app/server/data
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+  restart: unless-stopped
+  stop_grace_period: 45s
+
+x-connection: &connection
+  DATABASE_URL: postgresql://easytrip:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/easytrip
+  REDIS_URL: redis://redis:6379
+  DATA_DIR: /app/server/data
+
+services:
+  api:
+    <<: *app
+    environment:
+      <<: *connection
+      TRIP_ROLE: api
+      HOST: 0.0.0.0
+      PORT: 7860
+    ports: ["127.0.0.1:7860:7860"]
+  worker:
+    <<: *app
+    environment:
+      <<: *connection
+      TRIP_ROLE: worker
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: easytrip
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: easytrip
+    volumes:
+      - queue_pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "easytrip"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - queue_redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+
+volumes:
+  queue_data:
+  queue_pg:
+  queue_redis:

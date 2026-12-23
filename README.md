@@ -90,6 +90,10 @@ npm run dev
 
 打开 [http://localhost:5173](http://localhost:5173)。Vite 将 API 请求代理到后端的 7860 端口。更多配置见 [环境变量示例](.env.example)。
 
+### 可选的独立 Worker 部署
+
+默认单机模式保留本地文件。需要独立调度规划任务时，可启用 [PostgreSQL + Redis / BullMQ 队列模式](server/eval/queue.md)。任务与待投递记录在同一事务写入，Worker 从检查点恢复进度，API 通过已提交事件推送状态。
+
 ## 开发与测试
 
 - [前端](frontend/) 使用 Vue 3 + Vite，通过 HTTP 和 WebSocket 展示行程时间线、地图与实时任务状态。

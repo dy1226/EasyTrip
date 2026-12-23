@@ -220,7 +220,7 @@ export class JsonlTaskRepository implements TaskRepository {
 }
 
 /** 事件重放：把一条事件应用到任务记录上。 */
-function applyEvent(record: TaskRecord | null, taskId: string, event: TaskEvent): TaskRecord | null {
+export function applyEvent(record: TaskRecord | null, taskId: string, event: TaskEvent): TaskRecord | null {
   const now = event.at;
   const base: TaskRecord =
     record ?? {

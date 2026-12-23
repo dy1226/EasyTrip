@@ -1,0 +1,472 @@
+{
+  "calibration": [
+    {
+      "key": "control-武汉-0",
+      "expected": 0,
+      "tokens": 254,
+      "actual": 0
+    },
+    {
+      "key": "control-武汉-1",
+      "expected": 1,
+      "tokens": 343,
+      "actual": 1
+    },
+    {
+      "key": "control-武汉-2",
+      "expected": 2,
+      "tokens": 309,
+      "actual": 2
+    },
+    {
+      "key": "control-长沙-0",
+      "expected": 0,
+      "tokens": 278,
+      "actual": 0
+    },
+    {
+      "key": "control-长沙-1",
+      "expected": 1,
+      "tokens": 416,
+      "actual": 1
+    },
+    {
+      "key": "control-长沙-2",
+      "expected": 2,
+      "tokens": 428,
+      "actual": 2
+    }
+  ],
+  "dates": [
+    "2026-12-18"
+  ],
+  "fingerprint": "3118a051f64b1ea4e973b6a6073ca90f212f7a634d41916bffec4a6366609008",
+  "mapHash": "e13d496d8b84e6918abbe7cedbbb5af0bb8a146326b78da77ca55e8238e650e5",
+  "rubricHash": "a95473cea4c217db66d6286b819d663b4172bce120221c585e28fce0c189c7eb",
+  "rows": [
+    {
+      "id": "h01",
+      "round": 1,
+      "passed": true,
+      "complete": false,
+      "tokens": 6910,
+      "rawPass": true,
+      "errors": [],
+      "verified": 3,
+      "pois": 3,
+      "timed": 1,
+      "routes": 2,
+      "ms": 13655,
+      "tools": {
+        "total": 3,
+        "invalid": 0,
+        "duplicate": 0,
+        "wrongCity": 0,
+        "failed": 0
+      },
+      "judgeTokens": 586,
+      "verdict": {
+        "score": 2,
+        "evidence": "明代南京城墙保存最完整的一段",
+        "reason": "日程上午安排登明代南京城墙神策门至太平门段，并含解放门台城段，明确落实明代历史遗迹。"
+      }
+    },
+    {
+      "id": "h01",
+      "round": 2,
+      "passed": true,
+      "complete": false,
+      "tokens": 6900,
+      "rawPass": true,
+      "errors": [],
+      "verified": 3,
+      "pois": 3,
+      "timed": 1,
+      "routes": 2,
+      "ms": 9760,
+      "tools": {
+        "total": 3,
+        "invalid": 0,
+        "duplicate": 0,
+        "wrongCity": 0,
+        "failed": 0
+      },
+      "judgeTokens": 685,
+      "verdict": {
+        "score": 2,
+        "evidence": "上午登南京明城墙（神策门至太平门段）",
+        "reason": "日程明确安排上午登南京明城墙神策门至太平门段，并说明其为明代京城城墙保存完好段落，直接落实明代历史遗迹安排。"
+      }
+    },
+    {
+      "id": "h02",
+      "round": 1,
+      "passed": true,
+      "complete": true,
+      "tokens": 7550,
+      "rawPass": true,
+      "errors": [],
+      "verified": 5,
+      "pois": 5,
+      "timed": 3,
+      "routes": 3,
+      "ms": 16983,
+      "tools": {
+        "total": 3,
+        "invalid": 0,
+        "duplicate": 0,
+        "wrongCity": 0,
+        "failed": 0
+      },
+      "judgeTokens": 779,
+      "verdict": {
+        "score": 2,
+        "evidence": "午后参观武汉革命博物馆（博物馆重点）",
+        "reason": "日程明确安排了武汉革命博物馆参观，满足至少一处博物馆参观的要求。"
+      }
+    },
+    {
+      "id": "h02",
+      "round": 2,
+      "passed": true,
+      "complete": true,
+      "tokens": 7956,
+      "rawPass": true,
+      "errors": [],
+      "verified": 6,
+      "pois": 6,
+      "timed": 4,
+      "routes": 4,
+      "ms": 14447,
+      "tools": {
+        "total": 3,
+        "invalid": 0,
+        "duplicate": 0,
+        "wrongCity": 0,
+        "failed": 0
+      },
+      "judgeTokens": 849,
+      "verdict": {
+        "score": 2,
+        "evidence": "上午先打卡江汉关博物馆",
+        "reason": "日程明确安排参观江汉关博物馆，另含横渡长江博物馆与武汉革命博物馆，满足至少一处博物馆参观。"
+      }
+    },
+    {
+      "id": "h03",
+      "round": 1,
+      "passed": true,
+      "complete": true,
+      "tokens": 8020,
+      "rawPass": true,
+      "errors": [],
+      "verified": 3,
+      "pois": 3,
+      "timed": 2,
+      "routes": 2,
+      "ms": 20056,
+      "tools": {
+        "total": 3,
+        "invalid": 0,
+        "duplicate": 0,
+        "wrongCity": 0,
+        "failed": 0
+      },
+      "judgeTokens": 645,
+      "verdict": {
+        "score": 2,
+        "evidence": "沿沙滩与防波堤慢走",
+        "reason": "日程明确安排晨间第一海水浴场海边散步，并具体到沿沙滩与防波堤慢走。"
+      }
+    },
+    {
+      "id": "h03",
+      "round": 2,
+      "passed": true,
+      "complete": true,
+      "tokens": 7577,
+      "rawPass": true,
+      "errors": [],
+      "verified": 3,
+      "pois": 3,
+      "timed": 2,
+      "routes": 2,
+      "ms": 14115,
+      "tools": {
+        "total": 3,
+        "invalid": 0,
+        "duplicate": 0,
+        "wrongCity": 0,
+        "failed": 0
+      },
+      "judgeTokens": 616,
+      "verdict": {
+        "score": 2,
+        "evidence": "沿汇泉湾沙滩与防波堤慢走，看浪听潮",
+        "reason": "日程明确安排第一海水浴场海边散步，并补充滨海木栈道与情人坝岸线步行，具体落实目标。"
+      }
+    },
+    {
+      "id": "h04",
+      "round": 1,
+      "passed": true,
+      "complete": true,
+      "tokens": 9128,
+      "rawPass": true,
+      "errors": [],
+      "verified": 6,
+      "pois": 6,
+      "timed": 4,
+      "routes": 4,
+      "ms": 20422,
+      "tools": {
+        "total": 3,
+        "invalid": 0,
+        "duplicate": 0,
+        "wrongCity": 0,
+        "failed": 0
+      },
+      "judgeTokens": 971,
+      "verdict": {
+        "score": 2,
+        "evidence": "本次行程的湘菜体验：剁椒鱼头、辣椒炒肉",
+        "reason": "日程明确安排湘菜体验正餐并写出多道具体菜名，两日均有湘菜餐饮落实。"
+      }
+    },
+    {
+      "id": "h04",
+      "round": 2,
+      "passed": true,
+      "complete": true,
+      "tokens": 8689,
+      "rawPass": true,
+      "errors": [],
+      "verified": 6,
+      "pois": 6,
+      "timed": 4,
+      "routes": 4,
+      "ms": 14754,
+      "tools": {
+        "total": 3,
+        "invalid": 0,
+        "duplicate": 0,
+        "wrongCity": 0,
+        "failed": 0
+      },
+      "judgeTokens": 992,
+      "verdict": {
+        "score": 2,
+        "evidence": "湘菜体验主菜：剁椒鱼头、小炒黄牛肉、辣椒炒肉",
+        "reason": "日程明确安排湘菜体验，并列出剁椒鱼头、小炒黄牛肉、辣椒炒肉等菜名。"
+      }
+    },
+    {
+      "id": "h05",
+      "round": 1,
+      "passed": true,
+      "complete": false,
+      "tokens": 11781,
+      "rawPass": true,
+      "errors": [],
+      "verified": 5,
+      "pois": 5,
+      "timed": 1,
+      "routes": 3,
+      "ms": 23208,
+      "tools": {
+        "total": 5,
+        "invalid": 0,
+        "duplicate": 0,
+        "wrongCity": 0,
+        "failed": 0
+      },
+      "judgeTokens": 941,
+      "verdict": {
+        "score": 2,
+        "evidence": "上午从市区乘公交至东渡码头轮渡上鼓浪屿，全天在岛上步行游览万国建筑与海滨步道",
+        "reason": "首日明确安排乘轮渡登鼓浪屿，全天步行游览岛上建筑与海岸步道，并安排看海日落与返程，具体落实海岛游览。"
+      }
+    },
+    {
+      "id": "h05",
+      "round": 2,
+      "passed": true,
+      "complete": false,
+      "tokens": 12507,
+      "rawPass": true,
+      "errors": [],
+      "verified": 6,
+      "pois": 6,
+      "timed": 2,
+      "routes": 4,
+      "ms": 19063,
+      "tools": {
+        "total": 5,
+        "invalid": 0,
+        "duplicate": 0,
+        "wrongCity": 0,
+        "failed": 0
+      },
+      "judgeTokens": 1074,
+      "verdict": {
+        "score": 2,
+        "evidence": "午后乘车到轮渡码头乘轮渡上鼓浪屿，环岛漫步、登日光岩",
+        "reason": "第一天明确安排乘轮渡登鼓浪屿，环岛漫步并登日光岩，海岛游览由具体行程落实。"
+      }
+    },
+    {
+      "id": "h06",
+      "round": 1,
+      "passed": true,
+      "complete": true,
+      "tokens": 7378,
+      "rawPass": true,
+      "errors": [],
+      "verified": 3,
+      "pois": 3,
+      "timed": 2,
+      "routes": 2,
+      "ms": 17988,
+      "tools": {
+        "total": 3,
+        "invalid": 0,
+        "duplicate": 0,
+        "wrongCity": 0,
+        "failed": 0
+      },
+      "judgeTokens": 861,
+      "verdict": null
+    },
+    {
+      "id": "h06",
+      "round": 2,
+      "passed": true,
+      "complete": true,
+      "tokens": 6961,
+      "rawPass": true,
+      "errors": [],
+      "verified": 3,
+      "pois": 3,
+      "timed": 2,
+      "routes": 2,
+      "ms": 10794,
+      "tools": {
+        "total": 3,
+        "invalid": 0,
+        "duplicate": 0,
+        "wrongCity": 0,
+        "failed": 0
+      },
+      "judgeTokens": 628,
+      "verdict": {
+        "score": 2,
+        "evidence": "下午在斗南七彩花海看田园花田",
+        "reason": "日程明确安排多个赏花地点，七彩花海可直接赏花，完全满足要求。"
+      }
+    },
+    {
+      "id": "h07",
+      "round": 1,
+      "passed": true,
+      "complete": false,
+      "tokens": 15854,
+      "rawPass": true,
+      "errors": [],
+      "verified": 8,
+      "pois": 8,
+      "timed": 4,
+      "routes": 5,
+      "ms": 25259,
+      "tools": {
+        "total": 4,
+        "invalid": 0,
+        "duplicate": 0,
+        "wrongCity": 0,
+        "failed": 0
+      },
+      "judgeTokens": 1050,
+      "verdict": {
+        "score": 2,
+        "evidence": "午后游个园古典园林与东关街",
+        "reason": "扬州日程明确安排个园，并标注为清代盐商私家园林、午后游古典园林，直接落实目标。"
+      }
+    },
+    {
+      "id": "h07",
+      "round": 2,
+      "passed": true,
+      "complete": false,
+      "tokens": 17764,
+      "rawPass": true,
+      "errors": [],
+      "verified": 8,
+      "pois": 8,
+      "timed": 4,
+      "routes": 5,
+      "ms": 27651,
+      "tools": {
+        "total": 6,
+        "invalid": 0,
+        "duplicate": 0,
+        "wrongCity": 0,
+        "failed": 0
+      },
+      "judgeTokens": 1277,
+      "verdict": null
+    },
+    {
+      "id": "h08",
+      "round": 1,
+      "passed": true,
+      "complete": false,
+      "tokens": 21978,
+      "rawPass": true,
+      "errors": [],
+      "verified": 8,
+      "pois": 8,
+      "timed": 4,
+      "routes": 5,
+      "ms": 27321,
+      "tools": {
+        "total": 8,
+        "invalid": 0,
+        "duplicate": 0,
+        "wrongCity": 0,
+        "failed": 0
+      },
+      "judgeTokens": 1236,
+      "verdict": {
+        "score": 2,
+        "evidence": "南少林祖庭，天王殿、大雄宝殿依山而建，寺内有武僧演武，是泉州代表性古寺。",
+        "reason": "泉州日行程安排泉州少林寺，并注明是代表性古寺，明确满足至少一座古寺要求。"
+      }
+    },
+    {
+      "id": "h08",
+      "round": 2,
+      "passed": true,
+      "complete": true,
+      "tokens": 20773,
+      "rawPass": true,
+      "errors": [],
+      "verified": 7,
+      "pois": 7,
+      "timed": 4,
+      "routes": 4,
+      "ms": 26544,
+      "tools": {
+        "total": 6,
+        "invalid": 0,
+        "duplicate": 0,
+        "wrongCity": 0,
+        "failed": 0
+      },
+      "judgeTokens": 1168,
+      "verdict": {
+        "score": 2,
+        "evidence": "上午先看东街元妙观，再乘公交前往北郊泉州少林寺（本次行程指定古寺）",
+        "reason": "泉州行程明确安排泉州少林寺，并标注为指定古寺，直接落实目标。"
+      }
+    }
+  ]
+}
