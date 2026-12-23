@@ -5,6 +5,7 @@ import type { CityResearch } from "./supervisor.ts";
 
 export interface Checkpoint {
   version: 1;
+  traceparent?: string;
   identity: string;
   created: number;
   resumes: number;

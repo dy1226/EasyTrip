@@ -174,10 +174,9 @@ export class PiAgentRunner {
           usage.inputTokens += input + cached;
           usage.outputTokens += output;
           options.onUsage?.({ inputTokens: input + cached, outputTokens: output });
-          const turnSpan = tracer?.startSpan("llm.turn", options.span, { input_tokens: input, output_tokens: output });
-          turnSpan?.setAttribute("input_tokens", input);
-          turnSpan?.setAttribute("output_tokens", output);
-          turnSpan?.end();
+          tracer?.startSpan("llm.turn", options.span, {
+            role:"planner", input_tokens:input, output_tokens:output, cache_read_tokens:cached,
+          },turnStart).end();
         }
       }
       if (event.type === "tool_execution_start") {
@@ -247,6 +246,7 @@ export class PiAgentRunner {
     } finally {
       options.signal?.removeEventListener("abort", onAbort);
       unsubscribe();
+      for(const span of toolSpans.values()) span?.end({is_error:true});
     }
 
     const lastAssistant = collectAssistantText(session);

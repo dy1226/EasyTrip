@@ -7,6 +7,7 @@
 
 import { defineTool, type ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
+import { currentTracer } from "../../observability/context.ts";
 import type { VerifyPlan } from "../../../application/verify-plan.ts";
 import { checkPlan, type PlanIssue } from "../../../domain/itinerary.ts";
 import { TripPlanSchema, type TripPlan, type TripRequest } from "../../../contracts/index.ts";
@@ -143,8 +144,18 @@ export function createSubmitPlanTool(
             candidate = { ...merged, days: merged.days.map((d, i) => i === index ? day : d) };
           } else candidate = null;
         }
-        const { plan, issues } = checkPlan(candidate, request);
-        if (plan && verify) issues.push(...await verify(plan));
+        const tracer=currentTracer();
+        const validation=tracer?.startSpan("plan.verify",undefined,{
+          attempt:controller.attempts,repair:index===undefined?"full":"day",
+        });
+        const validate=async()=>{
+          const result=checkPlan(candidate,request);
+          if (result.plan && verify) result.issues.push(...await verify(result.plan));
+          validation?.setAttribute("issues",result.issues.length);
+          validation?.setAttribute("is_error",result.issues.length>0);
+          return result;
+        };
+        const { plan, issues } = tracer && validation ? await tracer.withSpan(validation,validate) : await validate();
         const day = issues[0]?.day_index;
         if (day !== undefined && issues.every(i => i.day_index === day)) {
           // 结构有效的单日业务错误也能局部修复，例如第二天分配错城市。

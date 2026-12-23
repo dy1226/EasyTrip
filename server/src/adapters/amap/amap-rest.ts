@@ -78,7 +78,15 @@ export class AmapRestClient implements MapProvider {
       return null;
     }
     const credential = this.apiKey;
-    return this.traffic.read(credential, path, params, () => this.fetchMap<T>(path, params, credential));
+    const tracer = currentTracer();
+    const lookup = tracer?.startSpan("map.lookup");
+    const read = async () => {
+      const result = await this.traffic.read(credential, path, params, () => this.fetchMap<T>(path, params, credential),
+        source => lookup?.setAttribute("cache.source", source));
+      if (result === null) lookup?.setAttribute("failed", true);
+      return result;
+    };
+    return tracer && lookup ? tracer.withSpan(lookup,read) : read();
   }
 
   private async fetchMap<T>(path: string, params: Record<string, string>, credential: string): Promise<T | null> {

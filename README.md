@@ -96,6 +96,10 @@ npm run dev
 
 默认单机模式保留本地文件。需要独立调度规划任务时，可启用 [PostgreSQL + Redis / BullMQ 队列模式](server/eval/queue.md)。任务与待投递记录在同一事务写入，Worker 从检查点恢复进度，API 通过已提交事件推送状态。
 
+### 可选的全链路监控
+
+[监控部署与排查指南](server/eval/observability.md) 提供 OpenTelemetry、Prometheus、Grafana 和 Jaeger 配置。通过提交响应中的 `x-trace-id` 关联 API、排队、Worker、城市研究、工具与核验。预置看板展示排队耗时、模型用量、地图缓存命中与自动修复结果。
+
 ## 开发与测试
 
 - [前端](frontend/) 使用 Vue 3 + Vite，通过 HTTP 和 WebSocket 展示行程时间线、地图与实时任务状态。

@@ -16,6 +16,7 @@ try {
     });
   const a = await submit(request);
   assert.equal(a.status, 200);
+  console.log("trace="+a.headers.get("x-trace-id"));
   const id = ((await a.json()) as { task_id: string }).task_id;
   assert.equal(((await (await submit(request)).json()) as { task_id: string }).task_id, id);
   assert.equal((await submit({ ...request, budget_limit: 500 })).status, 409);

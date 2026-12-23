@@ -4,6 +4,8 @@
  */
 
 import Fastify from "fastify";
+import { configuredTelemetry } from "./adapters/observability/telemetry.ts";
+import type { Checkpoint } from "./application/checkpoint.ts";
 import { TaskRuntime } from "./adapters/queue/task-runtime.ts";
 import cors from "@fastify/cors";
 import websocket from "@fastify/websocket";
@@ -123,12 +125,18 @@ export async function createApp(
   });
 
   const hub = new WsHub();
+  const telemetry = configuredTelemetry(role, traffic);
   const shared = {
     agent,
     memory,
     tokenBudget: config.cost.taskTokenBudget,
-    tracerFactory: (taskId: string) =>
-      createTracer({ clock, logger, sink: createJsonlSink(resolve(config.dataDir, "traces", `${taskId}.jsonl`)) }),
+    tracerFactory: (taskId: string, state?: Checkpoint) =>
+      createTracer({
+        clock,
+        logger,
+        observer: telemetry?.observer(taskId, state),
+        sink: createJsonlSink(resolve(config.dataDir, "traces", `${taskId}.jsonl`)),
+      }),
   };
   const runtime =
     role === "local"
@@ -150,6 +158,7 @@ export async function createApp(
   });
 
   const app = Fastify({ logger: false, bodyLimit: 2 * 1024 * 1024 });
+  telemetry?.attach(app);
   await app.register(cors, { origin: config.corsOrigins, credentials: true });
   await app.register(websocket);
 
@@ -170,6 +179,7 @@ export async function createApp(
     config,
     tasks,
     planTrip,
+    telemetry,
     runtime,
     memory,
     hub,
@@ -181,6 +191,7 @@ export async function createApp(
     },
   });
 
+  await telemetry?.listen();
   if (runtime)
     await runtime.start(role === "worker" ? "worker" : "api", Number(process.env.TRIP_WORKER_CONCURRENCY ?? 3));
   if (!runtime && !overrides.skipTaskReconciliation)
@@ -200,6 +211,7 @@ export async function createApp(
       await mcp.close();
       redis?.disconnect();
       await app.close();
+      await telemetry?.close();
     },
   };
 }

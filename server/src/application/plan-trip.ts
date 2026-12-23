@@ -20,7 +20,7 @@ export type EventSink = (event: TaskEvent) => void;
 export interface PlanTripDeps {
   tasks: TaskRepository;
   checkpoints?: CheckpointStore;
-  enqueue?: (id: string, request: TripRequest, key?: string) => Promise<string>;
+  enqueue?: (id: string, request: TripRequest, key?: string, traceparent?:string) => Promise<string>;
   persist?: (id: string, state: Checkpoint) => Promise<void>;
   agent: AgentRunner;
   memory: MemoryManager;
@@ -29,7 +29,7 @@ export interface PlanTripDeps {
   /** 单任务 token 预算；超出后中止任务。 */
   tokenBudget?: number;
   /** 可选的追踪器工厂：按任务创建（sink 写到 data/traces/{taskId}.jsonl）。 */
-  tracerFactory?: (taskId: string) => Tracer;
+  tracerFactory?: (taskId: string, state?:Checkpoint) => Tracer;
 }
 
 const shutdown = Symbol("shutdown");
@@ -87,7 +87,7 @@ export class PlanTripUseCase {
   constructor(private readonly deps: PlanTripDeps) {}
 
   /** 提交任务：校验请求、落盘、后台执行，立即返回 taskId。 */
-  async submit(rawRequest: unknown, key?: string): Promise<{ taskId: string; request: TripRequest }> {
+  async submit(rawRequest: unknown, key?: string, traceparent?:string): Promise<{ taskId: string; request: TripRequest }> {
     const request = normalizeTripRequest(rawRequest);
     const errors = validateTripRequest(request);
     if (errors.length > 0) {
@@ -95,8 +95,9 @@ export class PlanTripUseCase {
     }
 
     const taskId = crypto.randomUUID();
-    if (this.deps.enqueue) return { taskId: await this.deps.enqueue(taskId, request, key), request };
+    if (this.deps.enqueue) return { taskId: await this.deps.enqueue(taskId, request, key, traceparent), request };
     const state = initialState(taskId,request);
+    if(traceparent) state.traceparent=traceparent;
     this.deps.checkpoints?.save(taskId,state);
     await this.deps.tasks.create(taskId, request);
     // 异步执行：不阻塞 HTTP 响应。
@@ -114,7 +115,7 @@ export class PlanTripUseCase {
     this.inflight.set(taskId, controller);
     // 累计 token 用量：成功、失败、取消的事件都带上，便于成本核算。
     const usage = state.usage;
-    const tracer = tracerFactory?.(taskId);
+    const tracer = tracerFactory?.(taskId,state);
     const taskSpan = tracer?.startSpan("task.execute", undefined, { task_id: taskId });
     // 把本任务的 tracer 放进异步上下文：共享适配器（高德、工具）里 currentTracer() 即可拿到。
     const runBody = () => this.executeBody(taskId, request, { controller, usage, taskSpan, state });
@@ -141,12 +142,18 @@ export class PlanTripUseCase {
     const save = () => {
       if (this.deps.persist) {
         const copy = structuredClone(state);
-        schedule(() => this.deps.persist!(taskId, copy));
+        schedule(() => {
+          const span=tracer?.startSpan("checkpoint.save",taskSpan);
+          const persist=()=>this.deps.persist!(taskId, copy);
+          return tracer && span ? tracer.withSpan(span,persist) : persist();
+        });
         return;
       }
       if (controller.signal.aborted) return;
+      const span=this.deps.checkpoints && tracer?.startSpan("checkpoint.save",taskSpan);
       try { this.deps.checkpoints?.save(taskId,state); }
-      catch { controller.abort(new Error("无法保存检查点")); }
+      catch { span?.setAttribute("failed",true);controller.abort(new Error("无法保存检查点")); }
+      finally { span?.end(); }
     };
     const tracer = currentTracer();
 
@@ -155,6 +162,7 @@ export class PlanTripUseCase {
       const record = await tasks.append(taskId, event);
       if (!record) return;
       terminalSaved = record.status !== "queued" && record.status !== "running";
+      if(terminalSaved) taskSpan?.setAttribute("outcome",record.status);
       publish({
         task_id: taskId,
         status: record.status,
@@ -195,8 +203,8 @@ export class PlanTripUseCase {
 
       let planning = false;
 
-      const agentSpan = tracer?.startSpan("agent.run", taskSpan, { task_id: taskId, language: request.language });
       if (tokenTotal >= budget) throw Error("任务 Token 预算耗尽");
+      const agentSpan = tracer?.startSpan("agent.run", taskSpan, { task_id: taskId, language: request.language });
       const runOptions: AgentRunnerOptions = {
         priorUsage: {...usage},
         completedCities: state.cities,
@@ -235,8 +243,10 @@ export class PlanTripUseCase {
         },
       };
 
-      controller.signal.throwIfAborted();
-      const run = async () => state.result ? { ...state.result, text: "" } : agent.run(runOptions);
+      const run = async () => {
+        controller.signal.throwIfAborted();
+        return state.result ? { ...state.result, text: "" } : agent.run(runOptions);
+      };
       const result = tracer && agentSpan ? await tracer.withSpan(agentSpan, run) : await run();
       if (!state.result && (result.plan || result.partial)) {
         state.result = {plan:result.plan,partial:result.partial};
@@ -307,6 +317,7 @@ export class PlanTripUseCase {
     } finally {
       if (terminalSaved) this.clearCheckpoint(taskId);
       this.inflight.delete(taskId);
+      if (!terminalSaved) taskSpan?.setAttribute("outcome",controller.signal.reason===shutdown?"paused":"interrupted");
       taskSpan?.setAttribute("token_total", usage.inputTokens + usage.outputTokens);
       taskSpan?.end();
     }
@@ -315,7 +326,7 @@ export class PlanTripUseCase {
   /** 同任务串行提交。先占用版本，再调用模型，避免重复点击造成重复计费。 */
   private readonly repairing = new Set<string>();
 
-  async retryDay(taskId: string, index: number, version: number, userId: string) {
+  async retryDay(taskId: string, index: number, version: number, userId: string, traceparent?:string) {
     if (this.repairing.has(taskId)) throw new RetryError(409, "该行程正在修复中");
     this.repairing.add(taskId);
     try {
@@ -337,15 +348,20 @@ export class PlanTripUseCase {
       let reason = "";
       try {
         const single = retryRequest(request, partial, index);
-        const retry = await agent.run({
+        const state=initialState(taskId,request);
+        state.traceparent=traceparent;
+        const tracer=this.deps.tracerFactory?.(taskId,state);
+        const span=tracer?.startSpan("agent.retry_day",undefined,{task_id:taskId});
+        const rerun=()=>agent.run({span,
           taskId: `${taskId}-v${version}-d${index}`, request: single, signal,
           memorySnippet: retryContext(request, partial, index),
-          onUsage: delta => {
+          onUsage: (delta:{inputTokens:number;outputTokens:number}) => {
             usage.inputTokens += delta.inputTokens;
             usage.outputTokens += delta.outputTokens;
             if (usage.inputTokens + usage.outputTokens >= (this.deps.tokenBudget ?? Infinity)) controller.abort();
           },
         });
+        const retry=tracer && span?await runWithTracer(tracer,()=>tracer.withSpan(span,rerun)):await rerun();
         signal.throwIfAborted();
         const checked = checkPlan(retry.plan, single);
         if (!checked.plan) throw new Error("该日未通过复验，请重试");

@@ -17,7 +17,9 @@ import { HistoryItemSchema, TripRequestSchema } from "../../contracts/index.ts";
 
 import type { TaskRuntime } from "../queue/task-runtime.ts";
 
+import type { Telemetry } from "../observability/telemetry.ts";
 export interface RouteDeps {
+  telemetry?:Telemetry;
   runtime?: TaskRuntime;
   config: AppConfig;
   tasks: TaskRepository;
@@ -45,7 +47,8 @@ export async function registerRoutes(app: FastifyInstance, deps: RouteDeps): Pro
       const key=request.headers["idempotency-key"];
       if(key!==undefined && (typeof key!=="string" || !/^[!-~]{1,128}$/.test(key)))
         return reply.code(400).send({success:false,message:"幂等键须为 1 至 128 个可见 ASCII 字符"});
-      const { taskId } = await deps.planTrip.submit(request.body,key);
+      const { taskId } = await deps.planTrip.submit(request.body,key,deps.telemetry?.parent(request));
+      deps.telemetry?.submitted(request,taskId);
       return reply.send({ success: true, message: "任务已提交", task_id: taskId });
     } catch (error) {
       if (error instanceof RetryError) return reply.code(error.status).send({success:false,message:error.message});
@@ -79,7 +82,7 @@ export async function registerRoutes(app: FastifyInstance, deps: RouteDeps): Pro
     if (!body.success || !z.string().uuid().safeParse(request.params.taskId).success)
       return reply.code(400).send({ success: false, message: "无效的行程编号、日期或版本" });
     try {
-      return await (deps.runtime ?? deps.planTrip).retryDay(request.params.taskId, body.data.day_index, body.data.version, body.data.user_id);
+      return await (deps.runtime ?? deps.planTrip).retryDay(request.params.taskId, body.data.day_index, body.data.version, body.data.user_id,deps.telemetry?.parent(request));
     } catch (error) {
       if (error instanceof RetryError) return reply.code(error.status).send({ success: false, message: error.message });
       throw error;

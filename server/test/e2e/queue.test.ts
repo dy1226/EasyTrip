@@ -1,4 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { createServer } from "node:http";
+import { Telemetry } from "../../src/adapters/observability/telemetry.ts";
+import { createTracer } from "../../src/adapters/observability/tracer.ts";
+import type { Checkpoint } from "../../src/application/checkpoint.ts";
 import { Pool } from "pg";
 import { Queue } from "bullmq";
 import { promisify } from "node:util";
@@ -23,6 +27,7 @@ const plan = fixture("fixtures").attempts[1];
 
 describe.skipIf(!pg || !redis)("PostgreSQL + Redis 队列集成", () => {
   const name = "trip_" + crypto.randomUUID().replaceAll("-", "");
+  let telemetry: Telemetry | undefined;
   let started = false;
   let admin: Pool, api: TaskRuntime, worker: TaskRuntime, dbUrl: string;
   const dir = mkdtempSync(join(tmpdir(), "trip-test-"));
@@ -38,6 +43,8 @@ describe.skipIf(!pg || !redis)("PostgreSQL + Redis 队列集成", () => {
     dbUrl = url.href;
     const config = loadConfig({ DATA_DIR: dir });
     const deps = {
+      tracerFactory: (id: string, state?: Checkpoint) =>
+        createTracer({ clock: new SystemClock(), observer: telemetry?.observer(id, state) }),
       agent: { run, async dispose() {} },
       memory: new MemoryManager(new InMemoryStore(), config, new SystemClock(), createLogger("error")),
     };
@@ -168,14 +175,47 @@ describe.skipIf(!pg || !redis)("PostgreSQL + Redis 队列集成", () => {
 
   it("API 幂等重试返回相同任务，WebSocket 收到异进程仓库事件", async () => {
     if (!started) await worker.start("worker", 1);
-    await promisify(execFile)(
-      process.execPath,
-      ["--import", "tsx", fileURLToPath(new URL("./queue-api.ts", import.meta.url)), name, dir],
-      {
-        windowsHide: true,
-        timeout: 18000,
-        env: { ...process.env, TRIP_ROLE: "api", DATABASE_URL: dbUrl, REDIS_URL: redis },
-      },
-    );
+    const spans: { traceId: string; name: string; spanId: string; parentSpanId?: string }[] = [];
+    const sink = createServer((req, res) => {
+      let body = "";
+      req.on("data", (buf) => (body += buf));
+      req.on("end", () => {
+        for (const r of JSON.parse(body).resourceSpans) for (const s of r.scopeSpans) spans.push(...s.spans);
+        res.writeHead(200, { "content-type": "application/json" }).end("{}");
+      });
+    });
+    await new Promise<void>((resolve) => sink.listen(0, "127.0.0.1", resolve));
+    const address = sink.address();
+    if (!address || typeof address === "string") throw Error("未启动 OTLP 测试端点");
+    const endpoint = "http://127.0.0.1:" + address.port + "/v1/traces";
+    telemetry = new Telemetry({ role: "worker", endpoint });
+    try {
+      const { stdout } = await promisify(execFile)(
+        process.execPath,
+        ["--import", "tsx", fileURLToPath(new URL("./queue-api.ts", import.meta.url)), name, dir],
+        {
+          windowsHide: true,
+          timeout: 18000,
+          env: {
+            ...process.env,
+            TRIP_ROLE: "api",
+            DATABASE_URL: dbUrl,
+            REDIS_URL: redis,
+            OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: endpoint,
+          },
+        },
+      );
+      await telemetry.flush();
+      const traceId = stdout.match(/trace=([0-9a-f]{32})/)?.[1];
+      expect(traceId).toBeTruthy();
+      const chain = spans.filter((s) => s.traceId === traceId);
+      const get = (name: string) => chain.find((s) => s.name === name)!;
+      expect(get("queue.wait").parentSpanId).toBe(get("POST /api/trip/plan").spanId);
+      expect(get("task.execute").parentSpanId).toBe(get("queue.wait").spanId);
+      expect(get("agent.run").parentSpanId).toBe(get("task.execute").spanId);
+    } finally {
+      await telemetry.close();
+      sink.close();
+    }
   });
 });

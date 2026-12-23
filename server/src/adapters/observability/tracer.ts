@@ -1,5 +1,5 @@
 /**
- * 轻量 span 追踪：不引入 OpenTelemetry，只保留排查 agent 时真正需要的字段。
+ * 任务级 span 追踪，可同时输出本地 JSONL 和 OpenTelemetry。
  *
  * 设计：
  *  - span 是树形结构：span_id / parent_id / name / start / end / duration_ms / attrs；
@@ -8,6 +8,7 @@
  *  - 并发工具调用时不要依赖 currentSpan 推断父子关系，显式传 parent 更可靠。
  */
 
+import { AsyncLocalStorage } from "node:async_hooks";
 import { appendFileSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import type { Clock, Logger, Span, Tracer } from "../../ports/index.ts";
@@ -15,6 +16,7 @@ import type { Clock, Logger, Span, Tracer } from "../../ports/index.ts";
 type Attrs = Record<string, string | number | boolean>;
 
 export interface SpanRecord {
+  trace_id?: string;
   span_id: string;
   parent_id?: string;
   name: string;
@@ -42,8 +44,9 @@ class JsonlSpan implements Span {
     private readonly clock: Clock,
     initial: Attrs,
     private readonly sink: SpanSink,
+    start: number,
   ) {
-    this.startedAt = clock.now();
+    this.startedAt = start;
     Object.assign(this.attrs, initial);
   }
 
@@ -75,34 +78,58 @@ class JsonlSpan implements Span {
   }
 }
 
-export function createTracer(options: { clock: Clock; sink?: SpanSink; logger?: Logger }): Tracer {
+export interface SpanObserver {
+  begin(id: string, name: string, parent: string | undefined, start: number): void;
+  finish(record: SpanRecord): void;
+}
+
+export function createTracer(options: {
+  clock: Clock;
+  sink?: SpanSink;
+  logger?: Logger;
+  observer?: SpanObserver;
+}): Tracer {
   const sink = options.sink ?? (() => {});
-  const stack: JsonlSpan[] = [];
+  const scope = new AsyncLocalStorage<JsonlSpan>();
   let counter = 0;
 
   return {
-    startSpan(name, parent, attributes = {}) {
+    startSpan(name, parent, attributes = {}, start = options.clock.now()) {
       counter += 1;
-      // 显式 parent 优先；否则挂到当前栈顶（顺序调用时足够准确）。
-      const parentId = parent?.spanId ?? stack[stack.length - 1]?.spanId;
-      return new JsonlSpan(`s${counter}`, parentId, name, options.clock, attributes, sink);
+      const parentId = parent?.spanId ?? scope.getStore()?.spanId;
+      const id = "s" + counter;
+      options.observer?.begin(id, name, parentId, start);
+      return new JsonlSpan(
+        id,
+        parentId,
+        name,
+        options.clock,
+        attributes,
+        (record) => {
+          options.observer?.finish(record);
+          sink(record);
+        },
+        start,
+      );
     },
 
+    inScope(span, fn) {
+      return scope.run(span as JsonlSpan, fn);
+    },
     currentSpan() {
-      return stack[stack.length - 1];
+      return scope.getStore();
     },
 
     async withSpan<T>(span: Span, fn: () => Promise<T> | T): Promise<T> {
       const jsonlSpan = span as JsonlSpan;
-      stack.push(jsonlSpan);
+
       try {
-        const result = await fn();
+        const result = await scope.run(jsonlSpan, fn);
         return result;
       } catch (error) {
         jsonlSpan.fail(error);
         throw error;
       } finally {
-        stack.pop();
         jsonlSpan.end();
       }
     },

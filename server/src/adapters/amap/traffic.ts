@@ -4,6 +4,7 @@ import type { CacheStore, Clock, Logger } from "../../ports/index.ts";
 import { TokenBucket } from "./limiter.ts";
 
 type Query = Record<string, string>;
+type Source = (source: "disabled" | "l1" | "l2" | "joined" | "upstream") => void;
 type Entry = { expires: number; value: unknown };
 const digest = (value: string) => createHash("sha256").update(value).digest("hex");
 
@@ -145,8 +146,10 @@ export class MapTraffic {
     path: string,
     params: Query,
     load: () => Promise<T | null>,
+    source?: Source,
   ): Promise<T | null> {
     if (this.options.enabled === false) {
+      source?.("disabled");
       this.stats.loads++;
       return load();
     }
@@ -159,16 +162,18 @@ export class MapTraffic {
       this.l1.delete(key);
       if (entry.expires > this.clock.now()) {
         this.l1.set(key, entry);
+        source?.("l1");
         this.stats.l1++;
         return entry.value as T;
       }
     }
     const current = this.flights.get(key);
     if (current) {
+      source?.("joined");
       this.stats.joined++;
       return current as Promise<T | null>;
     }
-    const work = this.fill(key, path, params, load);
+    const work = this.fill(key, path, params, load, source);
     this.flights.set(key, work);
     try {
       return await work;
@@ -183,7 +188,7 @@ export class MapTraffic {
     if (this.l1.size > (this.options.capacity ?? 512)) this.l1.delete(this.l1.keys().next().value!);
   }
 
-  private async fill<T>(key: string, path: string, params: Query, load: () => Promise<T | null>) {
+  private async fill<T>(key: string, path: string, params: Query, load: () => Promise<T | null>, source?: Source) {
     const { redis, disk } = this.options;
     const token = randomUUID();
     let owner = false;
@@ -206,6 +211,7 @@ export class MapTraffic {
           }
           const value = JSON.parse(reply) as T;
           if (ttl > 0 && ttlSeconds(path, params, value)) {
+            source?.("l2");
             this.stats.l2++;
             this.remember(key, { value, expires: before + ttl });
             return value;
@@ -219,6 +225,7 @@ export class MapTraffic {
       try {
         const hit = await disk.get<Entry>(key);
         if (hit && hit.expires > this.clock.now() && ttlSeconds(path, params, hit.value)) {
+          source?.("l2");
           this.stats.l2++;
           this.remember(key, hit);
           return hit.value as T;
@@ -231,6 +238,7 @@ export class MapTraffic {
     let ttl = 0;
     try {
       this.stats.loads++;
+      source?.("upstream");
       value = await load();
       ttl = ttlSeconds(path, params, value);
       if (ttl) {

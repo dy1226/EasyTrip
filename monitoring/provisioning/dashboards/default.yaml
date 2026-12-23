@@ -1,0 +1,6 @@
+apiVersion: 1
+providers:
+  - name: EasyTrip
+    type: file
+    options:
+      path: /var/lib/easytrip

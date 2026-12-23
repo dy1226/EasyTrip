@@ -53,7 +53,7 @@ export class PgTasks implements TaskRepository {
     });
   }
 
-  async enqueue(id: string, request: TripRequest, key?: string): Promise<string> {
+  async enqueue(id: string, request: TripRequest, key?: string, traceparent?:string): Promise<string> {
     return transaction(this.db, async (c) => {
       const event: TaskEvent = {
         task_id: id,
@@ -68,7 +68,7 @@ export class PgTasks implements TaskRepository {
       const insert = await c.query(
         `INSERT INTO trip_tasks(id,owner_id,idem,record,checkpoint)
         VALUES ($1,$2,$3,$4,$5) ON CONFLICT(owner_id,idem) DO NOTHING RETURNING id`,
-        [id, request.user_id, key, record, initialState(id, request)],
+        [id, request.user_id, key, record, {...initialState(id, request),traceparent}],
       );
       if (!insert.rowCount) {
         const old = (

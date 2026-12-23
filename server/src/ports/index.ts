@@ -184,9 +184,10 @@ export interface Span {
 
 /** 追踪端口：适配器可写 JSONL、导出 OTLP，或在测试里写入内存数组。 */
 export interface Tracer {
-  startSpan(name: string, parent?: Span, attributes?: Record<string, string | number | boolean>): Span;
+  startSpan(name: string, parent?: Span, attributes?: Record<string, string | number | boolean>, start?:number): Span;
   /** 当前活跃 span（供深层调用自动挂到父 span 上）。 */
   currentSpan(): Span | undefined;
+  inScope?<T>(span:Span,fn:()=>T):T;
   /** 在 span 作用域内执行。 */
   withSpan<T>(span: Span, fn: () => Promise<T> | T): Promise<T>;
 }

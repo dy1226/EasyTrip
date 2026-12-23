@@ -68,7 +68,8 @@ export class TripSupervisor implements AgentRunner {
         signal.throwIfAborted();
         const { city, days } = item;
         const id = crypto.randomUUID(), start = Date.now();
-        const span = currentTracer()?.startSpan("agent.research", options.span, { city, days });
+        const tracer=currentTracer();
+        const span = tracer?.startSpan("agent.research", options.span, { city, days });
         const activity = { id, tool: "research_city", label: `研究${city}景点` };
         options.onActivity?.({ ...activity, phase: "start", at: start });
         const cap = new AbortController();
@@ -82,17 +83,22 @@ export class TripSupervisor implements AgentRunner {
             stop = () => reject(child.reason);
             child.addEventListener("abort", stop, { once: true });
           });
-          const selected = await Promise.race([this.research({
+          const collect=()=>this.research({
             city, days, signal: child, preferences: [...request.preferences], requirements: request.free_text_input,
             onTurn: turn => {
               if (closed) return;
+              currentTracer()?.startSpan("llm.turn",span,{
+                role:"research",input_tokens:turn.input_tokens,output_tokens:turn.output_tokens,
+                cache_read_tokens:turn.cache_read_tokens??0,
+              },Date.now()-turn.duration_ms).end();
               const inputTokens = turn.input_tokens + (turn.cache_read_tokens ?? 0);
               used += inputTokens + turn.output_tokens;
               account({ inputTokens, outputTokens: turn.output_tokens });
               options.onTurn?.({ ...turn, role: "research", city });
               if (used >= perCity) cap.abort();
             },
-          }), interrupted]);
+          });
+          const selected = await Promise.race([span && tracer?.inScope?tracer.inScope(span,collect):collect(),interrupted]);
           child.throwIfAborted();
           item.candidates = selected;
           item.status = selected.length >= days ? "ready" : "insufficient";
