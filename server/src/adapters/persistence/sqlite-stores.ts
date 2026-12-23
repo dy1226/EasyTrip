@@ -113,6 +113,8 @@ export class SqliteCacheStore implements CacheStore {
         value TEXT NOT NULL,
         expires_at REAL NOT NULL
       );
+      CREATE INDEX IF NOT EXISTS kv_expiry ON kv_cache(expires_at);
+      DELETE FROM kv_cache WHERE expires_at <= unixepoch() * 1000;
     `);
   }
 
@@ -128,7 +130,12 @@ export class SqliteCacheStore implements CacheStore {
     return JSON.parse(row.value) as T;
   }
 
+  private writes = 0;
+
   async set<T>(key: string, value: T, ttlSeconds: number): Promise<void> {
+    if (++this.writes % 128 === 0) {
+      this.db.prepare("DELETE FROM kv_cache WHERE expires_at <= ?").run(Date.now());
+    }
     this.db
       .prepare(`INSERT OR REPLACE INTO kv_cache (key, value, expires_at) VALUES (?, ?, ?)`)
       .run(key, JSON.stringify(value), Date.now() + ttlSeconds * 1000);

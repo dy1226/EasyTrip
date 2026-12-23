@@ -34,7 +34,8 @@ export interface PiAgentDeps {
   config: AppConfig;
   map: MapProvider;
   content: ContentSearchProvider;
-  cache: CacheStore;
+  /** Optional for custom providers without a transport cache. */
+  cache?: CacheStore;
   clock: Clock;
   logger: Logger;
   /** 内联扩展工厂（guard / rateLimit / observability）。缺省时不加载任何扩展。 */
@@ -63,8 +64,9 @@ export class PiAgentRunner {
     const verify = createVerifier(this.deps.map, request, options.signal, options.research);
     const models = await createModelRuntime(config);
 
+    const { cache } = this.deps;
     const subAgentTools = createSubAgentTools({ map: this.deps.map, content: this.deps.content } satisfies SubAgentDeps)
-      .map((tool) => withCache(tool, { cache: this.deps.cache, ttlSeconds: 6 * 3600, logger }));
+      .map((tool) => cache ? withCache(tool, { cache, ttlSeconds: 6 * 3600, logger }) : tool);
 
     const extraTools = (this.deps.extraTools ?? []) as unknown as ToolDefinition[];
     const tools: ToolDefinition[] = [

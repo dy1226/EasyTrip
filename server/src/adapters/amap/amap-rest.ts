@@ -11,7 +11,7 @@
 import type { Clock, Logger, MapProvider, Poi, RouteMode } from "../../ports/index.ts";
 import type { AppConfig } from "../../config/index.ts";
 import { CircuitBreaker } from "./circuit-breaker.ts";
-import { TokenBucket } from "./limiter.ts";
+import { MapTraffic, MapOverloaded } from "./traffic.ts";
 import { withRetry } from "./retry.ts";
 import { currentTracer } from "../observability/context.ts";
 
@@ -51,15 +51,16 @@ interface AmapPoiResponse {
 export class AmapRestClient implements MapProvider {
   readonly name = "amap";
 
-  private readonly limiter: TokenBucket;
   private readonly breaker: CircuitBreaker;
 
   constructor(
     private readonly config: AppConfig,
     private readonly clock: Clock,
     private readonly logger: Logger,
+    readonly traffic = new MapTraffic(clock, config.amap.qps, {
+      enabled: config.amap.cacheEnabled, capacity: config.amap.capacity,
+    }),
   ) {
-    this.limiter = new TokenBucket(config.amap.qps, config.amap.qps, clock);
     this.breaker = new CircuitBreaker(clock, {
       name: "amap-rest",
       failureThreshold: 5,
@@ -76,19 +77,24 @@ export class AmapRestClient implements MapProvider {
       this.logger.warn("[amap] 未配置高德 Web Key，跳过请求");
       return null;
     }
+    const credential = this.apiKey;
+    return this.traffic.read(credential, path, params, () => this.fetchMap<T>(path, params, credential));
+  }
+
+  private async fetchMap<T>(path: string, params: Record<string, string>, credential: string): Promise<T | null> {
     if (!this.breaker.canRequest()) {
       this.logger.warn("[amap] 熔断中，快速失败");
       return null;
     }
 
     const url = new URL(path, AMAP_BASE);
-    url.searchParams.set("key", this.apiKey);
+    url.searchParams.set("key", credential);
     url.searchParams.set("output", "JSON");
     for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
 
     /** 单次请求：HTTP 层失败抛 AmapRequestError，业务失败返回带 status 的响应体。 */
     const fetchOnce = async (): Promise<T & { status?: string; info?: string }> => {
-      await this.limiter.acquire();
+      await this.traffic.acquire(credential);
       let response: Response;
       try {
         response = await fetch(url, {
@@ -137,6 +143,11 @@ export class AmapRestClient implements MapProvider {
       requestSpan?.setAttribute("ok", true);
       return data;
     } catch (error) {
+      if (error instanceof MapOverloaded) {
+        requestSpan?.setAttribute("overloaded", true);
+        this.logger.warn("[amap] 请求积压，跳过本次查询");
+        return null;
+      }
       this.breaker.onFailure();
       this.logger.warn(`[amap] 请求失败（已重试）: ${path} ${(error as Error).message}`);
       requestSpan?.setAttribute("retries", retries);

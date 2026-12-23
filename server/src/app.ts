@@ -12,6 +12,7 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { loadConfig, type AppConfig } from "./config/index.ts";
 import { createLogger, SystemClock } from "./adapters/system.ts";
+import { MapTraffic, mapRedis } from "./adapters/amap/traffic.ts";
 import { AmapRestClient } from "./adapters/amap/amap-rest.ts";
 import { AmapMcpServer } from "./adapters/amap/amap-mcp.ts";
 import { AmapPoiSearchProvider, BrowserSearchProvider } from "./adapters/browser/browser-search.ts";
@@ -57,7 +58,6 @@ export async function createApp(
   const logger = createLogger(config.logLevel);
   const clock = new SystemClock();
 
-  const cache = new SqliteCacheStore(config);
   const memoryStore =
     overrides.memoryStore ??
     (process.env.NODE_ENV === "test" ? new InMemoryStore() : new SqliteMemoryStore(config));
@@ -74,7 +74,15 @@ export async function createApp(
   if (role !== "local" && (!process.env.DATABASE_URL || !process.env.REDIS_URL))
     throw Error("队列模式必须配置 DATABASE_URL 和 REDIS_URL");
 
-  const map = new AmapRestClient(config, clock, logger);
+  const redisUrl = process.env.AMAP_CACHE_REDIS_URL || (role !== "local" ? process.env.REDIS_URL : undefined);
+  const redis = redisUrl ? mapRedis(redisUrl, logger) : undefined;
+  const traffic = new MapTraffic(clock, config.amap.qps, {
+    redis,
+    disk: !redis && config.amap.cacheEnabled ? new SqliteCacheStore(config) : undefined,
+    enabled: config.amap.cacheEnabled,
+    capacity: config.amap.capacity,
+  });
+  const map = new AmapRestClient(config, clock, logger, traffic);
   const content = new BrowserSearchProvider({ enabled: false }, logger);
   // 默认景点来源：高德 POI；浏览器搜索保留接口位。
   const poiSearch = new AmapPoiSearchProvider(map);
@@ -95,17 +103,12 @@ export async function createApp(
       "read_trip_day",
       ...mcpTools.map((tool) => tool.name),
     ],
-    rateLimits: {
-      attraction_agent: config.amap.qps,
-      weather_agent: config.amap.qps,
-      hotel_agent: config.amap.qps,
-    },
+    // REST attempts are throttled after cache lookup, including retries.
   });
   const planner = new PiAgentRunner({
     config,
     map,
     content: poiSearch,
-    cache,
     clock,
     logger,
     extensions,
@@ -195,6 +198,7 @@ export async function createApp(
       await runtime?.close();
       await agent.dispose();
       await mcp.close();
+      redis?.disconnect();
       await app.close();
     },
   };

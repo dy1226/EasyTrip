@@ -14,12 +14,15 @@ x-app: &app
       condition: service_healthy
     redis:
       condition: service_healthy
+    map-cache:
+      condition: service_started
   restart: unless-stopped
   stop_grace_period: 45s
 
 x-connection: &connection
   DATABASE_URL: postgresql://easytrip:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/easytrip
   REDIS_URL: redis://redis:6379
+  AMAP_CACHE_REDIS_URL: redis://map-cache:6379
   DATA_DIR: /app/server/data
 
 services:
@@ -46,6 +49,14 @@ services:
       - queue_pg:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "easytrip"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+  map-cache:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
       interval: 5s
       timeout: 3s
       retries: 15

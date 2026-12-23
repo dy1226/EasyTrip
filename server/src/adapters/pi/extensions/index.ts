@@ -7,8 +7,7 @@
  *  - memory：每次组装上下文时注入 TOP-K 用户偏好；
  *  - observability：记录轮次、工具调用与 finish 统计（traceId 由日志上下文携带）。
  *
- * 注意：缓存不是扩展能做好的事（tool_call 只能阻断、不能替换结果），
- * 因此缓存在工具层用 `withCache` 包装器实现，见 `tools/cached.ts`。
+ * 高德内置工具在 REST 层统一缓存、合并请求并按实际调用限流。
  */
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
